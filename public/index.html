@@ -365,6 +365,21 @@
     .page-nav-btn.active { background: var(--c-primary); color: #fff; font-weight: var(--fw-semibold); }
     .page.hidden { display: none; }
 
+    /* ── 카테고리 서브탭 ───────────────────────────────────── */
+    .category-nav {
+      display: flex; gap: var(--sp-xs); padding: var(--sp-xs);
+      background: var(--c-surface-2); border: 1px solid var(--c-border);
+      border-radius: var(--r-lg); margin-bottom: var(--sp-lg);
+    }
+    .category-btn {
+      flex: 1; padding: 10px var(--sp-md); border: none;
+      border-radius: var(--r-md); font-size: var(--fs-sm); font-weight: var(--fw-medium);
+      cursor: pointer; background: transparent; color: var(--c-text-muted);
+      font-family: inherit; transition: all var(--trans);
+    }
+    .category-btn:hover  { background: var(--c-surface); color: var(--c-text); }
+    .category-btn.active { background: var(--c-surface); color: var(--c-primary); font-weight: var(--fw-semibold); box-shadow: var(--shadow-sm); border: 1px solid var(--c-border); }
+
     /* ── 어근 사전 ────────────────────────────────────────── */
     .roots-page-header {
       display: flex; align-items: center; justify-content: space-between;
@@ -577,9 +592,15 @@
   <!-- ══ 페이지: 암기장 ══ -->
   <div id="page-words" class="page">
 
+  <!-- 카테고리 서브탭 -->
+  <nav class="category-nav">
+    <button class="category-btn active" data-category="general">📖 단어 암기장</button>
+    <button class="category-btn"        data-category="toeic">📝 토익 단어/구문</button>
+  </nav>
+
   <!-- 헤더 + 상태 표시줄 -->
   <header class="app-header">
-    <h1 class="app-title">단어 <span>암기장</span></h1>
+    <h1 class="app-title" id="wordsPageTitle">단어 <span>암기장</span></h1>
     <div class="status-bar">
       <div class="status-row">
         <span class="status-count" id="statusCount">0 / 0 완료</span>
@@ -909,10 +930,18 @@ let words       = [];
 let filter      = 'all';
 let searchQuery = '';
 let sortOrder   = localStorage.getItem('wordbook_sort') || 'alpha';
+let wordCategory = 'general';
 
-const WORD_ORDER_KEY = 'wordbook_word_order';
+const WORD_ORDER_KEY  = 'wordbook_word_order';
+const TOEIC_IDS_KEY   = 'wordbook_toeic_ids';
 let wordManualOrder  = JSON.parse(localStorage.getItem(WORD_ORDER_KEY) || '[]');
+let toeicIds         = new Set(JSON.parse(localStorage.getItem(TOEIC_IDS_KEY) || '[]'));
 let wordSortable     = null;
+
+function saveToeicIds() {
+  localStorage.setItem(TOEIC_IDS_KEY, JSON.stringify([...toeicIds]));
+}
+function isToeic(w) { return toeicIds.has(w.id); }
 
 function saveWordManualOrder(ids) {
   wordManualOrder = ids;
@@ -968,8 +997,9 @@ const sortSelect     = document.getElementById('sortSelect');
    상태 표시줄
 ═══════════════════════════════════════════════════ */
 function updateStatus() {
-  const total = words.length;
-  const done  = words.filter(w => w.done).length;
+  const catList = words.filter(w => wordCategory === 'toeic' ? isToeic(w) : !isToeic(w));
+  const total = catList.length;
+  const done  = catList.filter(w => w.done).length;
   const pct   = total === 0 ? 0 : Math.round(done / total * 100);
   statusCount.textContent  = `${done} / ${total} 완료`;
   statusPct.textContent    = `${pct}%`;
@@ -995,6 +1025,10 @@ function fmtDate(ts) {
 ═══════════════════════════════════════════════════ */
 function getFiltered() {
   let list = words.slice();
+
+  /* 카테고리 필터 */
+  if (wordCategory === 'toeic') list = list.filter(w => isToeic(w));
+  else                          list = list.filter(w => !isToeic(w));
 
   /* 탭 필터 */
   if (filter === 'done')   list = list.filter(w => w.done);
@@ -1526,6 +1560,7 @@ function validateAndAdd() {
     updatedAt: Date.now(),
   };
   words.unshift(newWord);
+  if (wordCategory === 'toeic') { toeicIds.add(newId); saveToeicIds(); }
   sbInsert(newWord);
   lookupData = null;
 
@@ -1709,6 +1744,24 @@ inWord.addEventListener('input', () => {
 });
 inMeaning.addEventListener('input', () => clearAddError(inMeaning, errMeaning));
 
+/* 카테고리 서브탭 */
+function updateWordsPageTitle() {
+  const titleEl = document.getElementById('wordsPageTitle');
+  if (!titleEl) return;
+  titleEl.innerHTML = wordCategory === 'toeic'
+    ? '토익 <span>단어/구문</span>'
+    : '단어 <span>암기장</span>';
+}
+document.querySelectorAll('.category-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    wordCategory = btn.dataset.category;
+    document.querySelectorAll('.category-btn').forEach(b => b.classList.toggle('active', b === btn));
+    updateWordsPageTitle();
+    render();
+    updateStatus();
+  });
+});
+
 /* 필터 탭 */
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -1764,6 +1817,17 @@ fileInput.addEventListener('change', () => {
   words = await sbLoad();
   sortSelect.value = sortOrder;
   if (sortOrder === 'manual' && !wordManualOrder.length) saveWordManualOrder(words.map(w => w.id));
+
+  /* 6월 7일 이후 단어를 토익 카테고리로 마이그레이션 (최초 1회만) */
+  if (!localStorage.getItem('wordbook_toeic_migrated')) {
+    const JUNE_7_2026 = new Date('2026-06-07T00:00:00').getTime();
+    words.forEach(w => {
+      if (w.createdAt >= JUNE_7_2026) toeicIds.add(w.id);
+    });
+    saveToeicIds();
+    localStorage.setItem('wordbook_toeic_migrated', '1');
+  }
+
   render();
   updateStatus();
   words.filter(w => !w.etymology).forEach(w => queueEtymology(w.id));
