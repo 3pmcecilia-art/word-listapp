@@ -365,20 +365,12 @@
     .page-nav-btn.active { background: var(--c-primary); color: #fff; font-weight: var(--fw-semibold); }
     .page.hidden { display: none; }
 
-    /* ── 카테고리 서브탭 ───────────────────────────────────── */
-    .category-nav {
-      display: flex; gap: var(--sp-xs); padding: var(--sp-xs);
-      background: var(--c-surface-2); border: 1px solid var(--c-border);
-      border-radius: var(--r-lg); margin-bottom: var(--sp-lg);
+    /* ── 토익 뱃지 ────────────────────────────────────────── */
+    .badge-toeic {
+      font-size: var(--fs-xs); font-weight: var(--fw-semibold);
+      background: #dbeafe; color: #1d4ed8; border: 1px solid #bfdbfe;
+      border-radius: var(--r-full); padding: 1px 8px; flex-shrink: 0;
     }
-    .category-btn {
-      flex: 1; padding: 10px var(--sp-md); border: none;
-      border-radius: var(--r-md); font-size: var(--fs-sm); font-weight: var(--fw-medium);
-      cursor: pointer; background: transparent; color: var(--c-text-muted);
-      font-family: inherit; transition: all var(--trans);
-    }
-    .category-btn:hover  { background: var(--c-surface); color: var(--c-text); }
-    .category-btn.active { background: var(--c-surface); color: var(--c-primary); font-weight: var(--fw-semibold); box-shadow: var(--shadow-sm); border: 1px solid var(--c-border); }
 
     /* ── 어근 사전 ────────────────────────────────────────── */
     .roots-page-header {
@@ -592,15 +584,9 @@
   <!-- ══ 페이지: 암기장 ══ -->
   <div id="page-words" class="page">
 
-  <!-- 카테고리 서브탭 -->
-  <nav class="category-nav">
-    <button class="category-btn active" data-category="general">📖 단어 암기장</button>
-    <button class="category-btn"        data-category="toeic">📝 토익 단어/구문</button>
-  </nav>
-
   <!-- 헤더 + 상태 표시줄 -->
   <header class="app-header">
-    <h1 class="app-title" id="wordsPageTitle">단어 <span>암기장</span></h1>
+    <h1 class="app-title">단어 <span>암기장</span></h1>
     <div class="status-bar">
       <div class="status-row">
         <span class="status-count" id="statusCount">0 / 0 완료</span>
@@ -659,6 +645,7 @@
       <button class="tab-btn active" data-filter="all"    role="tab" aria-selected="true">전체</button>
       <button class="tab-btn"        data-filter="undone" role="tab" aria-selected="false">미완료</button>
       <button class="tab-btn"        data-filter="done"   role="tab" aria-selected="false">완료</button>
+      <button class="tab-btn"        data-filter="toeic"  role="tab" aria-selected="false">토익</button>
     </div>
     <button class="btn btn-ghost btn-sm" id="btnJumpWordBookmark" style="display:none;flex-shrink:0">📍 이동</button>
   </div>
@@ -930,7 +917,6 @@ let words       = [];
 let filter      = 'all';
 let searchQuery = '';
 let sortOrder   = localStorage.getItem('wordbook_sort') || 'alpha';
-let wordCategory = 'general';
 
 const WORD_ORDER_KEY  = 'wordbook_word_order';
 const TOEIC_IDS_KEY   = 'wordbook_toeic_ids';
@@ -997,9 +983,8 @@ const sortSelect     = document.getElementById('sortSelect');
    상태 표시줄
 ═══════════════════════════════════════════════════ */
 function updateStatus() {
-  const catList = words.filter(w => wordCategory === 'toeic' ? isToeic(w) : !isToeic(w));
-  const total = catList.length;
-  const done  = catList.filter(w => w.done).length;
+  const total = words.length;
+  const done  = words.filter(w => w.done).length;
   const pct   = total === 0 ? 0 : Math.round(done / total * 100);
   statusCount.textContent  = `${done} / ${total} 완료`;
   statusPct.textContent    = `${pct}%`;
@@ -1026,13 +1011,10 @@ function fmtDate(ts) {
 function getFiltered() {
   let list = words.slice();
 
-  /* 카테고리 필터 */
-  if (wordCategory === 'toeic') list = list.filter(w => isToeic(w));
-  else                          list = list.filter(w => !isToeic(w));
-
   /* 탭 필터 */
   if (filter === 'done')   list = list.filter(w => w.done);
   if (filter === 'undone') list = list.filter(w => !w.done);
+  if (filter === 'toeic')  list = list.filter(w => isToeic(w));
 
   /* 검색 */
   const q = searchQuery.trim().toLowerCase();
@@ -1077,7 +1059,7 @@ function cardHTML(w) {
           <input type="checkbox" class="chk" ${w.done ? 'checked' : ''} aria-label="암기 완료">
         </div>
         <div class="card-cols">
-          <div class="card-word">${esc(w.word)}</div>
+          <div class="card-word">${esc(w.word)}${isToeic(w) ? ' <span class="badge-toeic">토익</span>' : ''}</div>
           <div class="card-meaning">${esc(w.meaning)}</div>
         </div>
         <button class="btn-icon btn-etym${w.etymology ? ' cached' : ''}" title="어원 분석" aria-label="어원 분석">어원</button>
@@ -1090,7 +1072,6 @@ function cardHTML(w) {
         </div>
         <div class="card-actions">
           <button class="btn-icon btn-bookmark${w.id === wordBookmarkId ? ' active' : ''}" title="북마크" aria-label="북마크">🔖</button>
-          <button class="btn-icon btn-move-cat" title="카테고리 이동" aria-label="카테고리 이동">${wordCategory === 'toeic' ? '→ 단어장' : '→ 토익'}</button>
           <button class="btn-icon btn-edit" title="편집" aria-label="편집">✏️</button>
           <button class="btn-icon del btn-del" title="삭제" aria-label="삭제">🗑️</button>
         </div>
@@ -1187,15 +1168,6 @@ function bindCard(id) {
     w.updatedAt = Date.now();
     sbUpdate(w);
     card.classList.toggle('done', w.done);
-    updateStatus();
-  });
-
-  /* 카테고리 이동 */
-  card.querySelector('.btn-move-cat').addEventListener('click', () => {
-    if (wordCategory === 'toeic') toeicIds.delete(id);
-    else toeicIds.add(id);
-    saveToeicIds();
-    render();
     updateStatus();
   });
 
@@ -1755,23 +1727,6 @@ inWord.addEventListener('input', () => {
 inMeaning.addEventListener('input', () => clearAddError(inMeaning, errMeaning));
 
 /* 카테고리 서브탭 */
-function updateWordsPageTitle() {
-  const titleEl = document.getElementById('wordsPageTitle');
-  if (!titleEl) return;
-  titleEl.innerHTML = wordCategory === 'toeic'
-    ? '토익 <span>단어/구문</span>'
-    : '단어 <span>암기장</span>';
-}
-document.querySelectorAll('.category-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    wordCategory = btn.dataset.category;
-    document.querySelectorAll('.category-btn').forEach(b => b.classList.toggle('active', b === btn));
-    updateWordsPageTitle();
-    render();
-    updateStatus();
-  });
-});
-
 /* 필터 탭 */
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
