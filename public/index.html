@@ -1090,6 +1090,7 @@ function cardHTML(w) {
         </div>
         <div class="card-actions">
           <button class="btn-icon btn-bookmark${w.id === wordBookmarkId ? ' active' : ''}" title="북마크" aria-label="북마크">🔖</button>
+          <button class="btn-icon btn-move-cat" title="카테고리 이동" aria-label="카테고리 이동">${wordCategory === 'toeic' ? '→ 단어장' : '→ 토익'}</button>
           <button class="btn-icon btn-edit" title="편집" aria-label="편집">✏️</button>
           <button class="btn-icon del btn-del" title="삭제" aria-label="삭제">🗑️</button>
         </div>
@@ -1186,6 +1187,15 @@ function bindCard(id) {
     w.updatedAt = Date.now();
     sbUpdate(w);
     card.classList.toggle('done', w.done);
+    updateStatus();
+  });
+
+  /* 카테고리 이동 */
+  card.querySelector('.btn-move-cat').addEventListener('click', () => {
+    if (wordCategory === 'toeic') toeicIds.delete(id);
+    else toeicIds.add(id);
+    saveToeicIds();
+    render();
     updateStatus();
   });
 
