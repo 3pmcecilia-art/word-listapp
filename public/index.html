@@ -635,6 +635,10 @@
       <textarea id="inExample" placeholder="참고 사항이나 메모를 입력하세요." maxlength="500"></textarea>
     </div>
     <div class="form-actions">
+      <label style="display:flex;align-items:center;gap:6px;font-size:var(--fs-sm);color:var(--c-text-muted);cursor:pointer;user-select:none">
+        <input type="checkbox" id="chkToeic" style="width:15px;height:15px;accent-color:var(--c-primary);cursor:pointer">
+        토익 단어
+      </label>
       <button class="btn btn-primary" id="btnAdd">+ 단어 추가</button>
     </div>
   </section>
@@ -1133,11 +1137,7 @@ function render() {
     return;
   }
 
-  wordList.innerHTML = list.map(w => {
-    const sep = w.id === wordBookmarkId
-      ? '<div class="bookmark-sep"><span>📍 북마크</span></div>' : '';
-    return sep + cardHTML(w);
-  }).join('');
+  wordList.innerHTML = list.map(w => cardHTML(w)).join('');
   list.forEach(w => bindCard(w.id));
   const jumpW = document.getElementById('btnJumpWordBookmark');
   if (jumpW) jumpW.style.display = wordBookmarkId && words.some(w => w.id === wordBookmarkId) ? '' : 'none';
@@ -1542,7 +1542,7 @@ function validateAndAdd() {
     updatedAt: Date.now(),
   };
   words.unshift(newWord);
-  if (wordCategory === 'toeic') { toeicIds.add(newId); saveToeicIds(); }
+  if (document.getElementById('chkToeic').checked) { toeicIds.add(newId); saveToeicIds(); }
   sbInsert(newWord);
   lookupData = null;
 
@@ -1550,6 +1550,7 @@ function validateAndAdd() {
   inMeaning.value = '';
   inEtym.value    = '';
   inExample.value = '';
+  document.getElementById('chkToeic').checked = false;
   hideLookupMsg();
   inWord.focus();
 
