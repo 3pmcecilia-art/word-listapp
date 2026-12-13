@@ -570,6 +570,47 @@
       /* 어근 추가 폼 */
       .add-root-form { padding: var(--sp-md); }
     }
+    /* ── 듣기 모드 ─────────────────────────────────────────── */
+    .listen-overlay {
+      position: fixed; inset: 0; z-index: 1000; display: none;
+      background: rgba(15, 23, 42, .55); align-items: flex-end; justify-content: center;
+    }
+    .listen-overlay.open { display: flex; }
+    .listen-panel {
+      width: 100%; max-width: 560px; max-height: 100dvh; overflow-y: auto;
+      background: var(--c-surface); border-radius: var(--r-lg) var(--r-lg) 0 0;
+      padding: var(--sp-lg) var(--sp-md) calc(var(--sp-lg) + env(safe-area-inset-bottom));
+      box-shadow: 0 -8px 32px rgba(0,0,0,.2);
+    }
+    @media (min-width: 600px) {
+      .listen-overlay { align-items: center; }
+      .listen-panel { border-radius: var(--r-lg); }
+    }
+    .listen-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--sp-md); }
+    .listen-head h2 { font-size: 1.15rem; margin: 0; }
+    .listen-now {
+      text-align: center; padding: var(--sp-lg) var(--sp-md); margin-bottom: var(--sp-md);
+      background: var(--c-surface-2); border-radius: var(--r-md); min-height: 150px;
+      display: flex; flex-direction: column; justify-content: center; gap: var(--sp-sm);
+    }
+    .listen-word    { font-size: 2rem; font-weight: 700; color: var(--c-primary); word-break: break-word; }
+    .listen-meaning { font-size: 1.05rem; color: var(--c-text); }
+    .listen-memo    { font-size: .9rem; color: var(--c-text-muted); white-space: pre-wrap; }
+    .listen-pos     { font-size: .8rem; color: var(--c-text-light); }
+    .listen-controls { display: flex; justify-content: center; align-items: center; gap: var(--sp-md); margin-bottom: var(--sp-md); }
+    .listen-btn {
+      width: 52px; height: 52px; border-radius: var(--r-full); border: 1px solid var(--c-border);
+      background: var(--c-surface); font-size: 1.3rem; cursor: pointer;
+    }
+    .listen-btn.main { width: 72px; height: 72px; font-size: 1.8rem; background: var(--c-primary); color: #fff; border: none; }
+    .listen-btn:disabled { opacity: .4; cursor: default; }
+    .listen-mark { display: block; width: 100%; margin-bottom: var(--sp-md); }
+    .listen-settings { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-sm) var(--sp-md); font-size: .9rem; }
+    .listen-settings label { display: flex; flex-direction: column; gap: 4px; color: var(--c-text-muted); }
+    .listen-settings label.chk-row { flex-direction: row; align-items: center; gap: 6px; color: var(--c-text); }
+    .listen-settings select { padding: 6px 8px; border: 1px solid var(--c-border); border-radius: var(--r-sm); background: var(--c-surface); font-size: .9rem; }
+    .listen-settings .full { grid-column: 1 / -1; }
+    .listen-note { font-size: .78rem; color: var(--c-text-light); margin-top: var(--sp-md); line-height: 1.5; }
   </style>
 </head>
 <body>
@@ -651,6 +692,7 @@
       <button class="tab-btn"        data-filter="done"   role="tab" aria-selected="false">완료</button>
       <button class="tab-btn"        data-filter="toeic"  role="tab" aria-selected="false">토익</button>
     </div>
+    <button class="btn btn-primary btn-sm" id="btnListenOpen" style="flex-shrink:0">🎧 듣기</button>
     <button class="btn btn-ghost btn-sm" id="btnJumpWordBookmark" style="display:none;flex-shrink:0">📍 이동</button>
   </div>
 
@@ -2817,6 +2859,334 @@ document.getElementById('btnJumpRootBookmark').addEventListener('click', () => {
 roots = loadRootsLocal();
 seedEmbeddedRoots();
 deduplicateRoots();
+</script>
+<!-- ══ 듣기 모드 ══ -->
+<div class="listen-overlay" id="listenOverlay" aria-hidden="true">
+  <div class="listen-panel" role="dialog" aria-modal="true" aria-labelledby="listenTitle">
+    <div class="listen-head">
+      <h2 id="listenTitle">🎧 듣기 모드</h2>
+      <button class="btn btn-ghost btn-sm" id="btnListenClose" aria-label="닫기">✕ 닫기</button>
+    </div>
+
+    <div class="listen-now" aria-live="polite">
+      <div class="listen-pos" id="listenPos"></div>
+      <div class="listen-word" id="listenWord">▶ 를 누르면 시작해요</div>
+      <div class="listen-meaning" id="listenMeaning"></div>
+      <div class="listen-memo" id="listenMemo"></div>
+    </div>
+
+    <div class="listen-controls">
+      <button class="listen-btn" id="btnListenPrev" aria-label="이전 단어">⏮</button>
+      <button class="listen-btn main" id="btnListenPlay" aria-label="재생">▶</button>
+      <button class="listen-btn" id="btnListenNext" aria-label="다음 단어">⏭</button>
+    </div>
+    <button class="btn btn-ghost btn-sm listen-mark" id="btnListenMark">✔ 이 단어 외웠어요</button>
+
+    <div class="listen-settings">
+      <label class="full">들을 단어
+        <select id="lsScope">
+          <option value="undone">외우지 않은 단어</option>
+          <option value="toeic_undone">토익 · 외우지 않은 단어</option>
+          <option value="toeic">토익 전체</option>
+          <option value="all">전체</option>
+          <option value="view">지금 화면의 목록 (필터·검색·정렬 그대로)</option>
+        </select>
+      </label>
+      <label>순서
+        <select id="lsOrder">
+          <option value="list">목록 순서</option>
+          <option value="shuffle">섞기</option>
+          <option value="newest">최근 추가 순</option>
+        </select>
+      </label>
+      <label>한 번에 듣는 개수
+        <select id="lsCount">
+          <option value="10">10개</option>
+          <option value="20">20개</option>
+          <option value="30">30개</option>
+          <option value="50">50개</option>
+          <option value="0">전부</option>
+        </select>
+      </label>
+      <label>속도
+        <select id="lsRate">
+          <option value="0.7">느리게</option>
+          <option value="0.85">조금 느리게</option>
+          <option value="1">보통</option>
+          <option value="1.15">조금 빠르게</option>
+        </select>
+      </label>
+      <label>단어 반복
+        <select id="lsRepeat">
+          <option value="1">1번</option>
+          <option value="2">2번</option>
+          <option value="3">3번</option>
+        </select>
+      </label>
+      <label>단어 사이 쉬는 시간
+        <select id="lsGap">
+          <option value="1000">1초</option>
+          <option value="2000">2초</option>
+          <option value="3000">3초</option>
+          <option value="5000">5초</option>
+        </select>
+      </label>
+      <label>목록 끝나면
+        <select id="lsLoop">
+          <option value="stop">멈추기</option>
+          <option value="loop">처음부터 다시</option>
+        </select>
+      </label>
+      <label class="chk-row"><input type="checkbox" id="lsMeaning"> 뜻 읽기</label>
+      <label class="chk-row"><input type="checkbox" id="lsMemo"> 비고 읽기</label>
+      <label class="chk-row full"><input type="checkbox" id="lsQuiz"> 퀴즈 모드 (단어 듣고 2초 뒤 뜻 공개)</label>
+      <label class="chk-row full"><input type="checkbox" id="lsFromBm"> 📍 북마크한 단어부터 시작</label>
+    </div>
+
+    <p class="listen-note">
+      휴대폰 기본 음성으로 읽어요. 재생 중에는 화면이 꺼지지 않게 유지해요.<br>
+      바로가기 주소: <b id="listenLink"></b> (알람이나 홈 화면에 추가해 두면 바로 열려요)
+    </p>
+  </div>
+</div>
+<script>
+/* ════════════════════════════════════════════════════
+   듣기 모드 — 단어를 소리 내어 읽어 주기 (Web Speech API)
+═══════════════════════════════════════════════════ */
+(() => {
+  const LISTEN_KEY = 'wordbook_listen_settings';
+  const $ = id => document.getElementById(id);
+  const overlay = $('listenOverlay');
+  const elPos = $('listenPos'), elWord = $('listenWord'), elMeaning = $('listenMeaning'), elMemo = $('listenMemo');
+  const btnPlay = $('btnListenPlay'), btnPrev = $('btnListenPrev'), btnNext = $('btnListenNext'), btnMark = $('btnListenMark');
+  const S = {
+    scope: $('lsScope'), order: $('lsOrder'), count: $('lsCount'), rate: $('lsRate'),
+    repeat: $('lsRepeat'), gap: $('lsGap'), loop: $('lsLoop'),
+    meaning: $('lsMeaning'), memo: $('lsMemo'), quiz: $('lsQuiz'), fromBm: $('lsFromBm'),
+  };
+  const DEFAULTS = { scope: 'undone', order: 'list', count: '20', rate: '0.85', repeat: '2', gap: '2000',
+                     loop: 'stop', meaning: true, memo: false, quiz: false, fromBm: false };
+
+  const supported = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+  const synth = supported ? window.speechSynthesis : null;
+
+  let queue = [];        // 이번에 들을 단어 목록
+  let idx = 0;           // 현재 위치
+  let playing = false;
+  let runToken = 0;      // 정지/이동 시 이전 콜백 무효화
+  let wakeLock = null;
+
+  /* ── 설정 저장/불러오기 ── */
+  function loadSettings() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(LISTEN_KEY) || '{}'); } catch (e) {}
+    const s = { ...DEFAULTS, ...saved };
+    for (const k in S) {
+      if (S[k].type === 'checkbox') S[k].checked = !!s[k];
+      else S[k].value = s[k];
+    }
+  }
+  function saveSettings() {
+    const s = {};
+    for (const k in S) s[k] = S[k].type === 'checkbox' ? S[k].checked : S[k].value;
+    localStorage.setItem(LISTEN_KEY, JSON.stringify(s));
+  }
+  const cfg = () => ({
+    rate: parseFloat(S.rate.value), repeat: parseInt(S.repeat.value, 10), gap: parseInt(S.gap.value, 10),
+    loop: S.loop.value === 'loop', meaning: S.meaning.checked, memo: S.memo.checked, quiz: S.quiz.checked,
+  });
+
+  /* ── 목소리 고르기 ── */
+  let voices = [];
+  function refreshVoices() { if (synth) voices = synth.getVoices(); }
+  if (synth) { refreshVoices(); synth.addEventListener?.('voiceschanged', refreshVoices); }
+  function pickVoice(lang) {
+    const pref = lang.slice(0, 2);
+    const cands = voices.filter(v => v.lang && v.lang.replace('_', '-').toLowerCase().startsWith(pref));
+    if (!cands.length) return null;
+    const exact = cands.filter(v => v.lang.replace('_', '-').toLowerCase() === lang.toLowerCase());
+    const pool = exact.length ? exact : cands;
+    return pool.find(v => /google|samantha|yuna|natural|premium|enhanced/i.test(v.name)) || pool[0];
+  }
+  const hasHangul = t => /[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(t);
+
+  /* ── 한 문장 읽기 (끝나면 resolve) ── */
+  function speak(text, lang, token) {
+    return new Promise(resolve => {
+      if (!text || token !== runToken) return resolve();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = lang;
+      const v = pickVoice(lang);
+      if (v) u.voice = v;
+      u.rate = cfg().rate;
+      let done = false;
+      const finish = () => { if (!done) { done = true; clearTimeout(guard); resolve(); } };
+      // 일부 브라우저에서 onend가 오지 않는 경우를 대비한 안전장치
+      const guard = setTimeout(finish, 4000 + text.length * 180 / u.rate);
+      u.onend = finish;
+      u.onerror = finish;
+      synth.speak(u);
+    });
+  }
+  const wait = (ms, token) => new Promise(r => setTimeout(r, token === runToken ? ms : 0));
+
+  /* ── 목록 만들기 ── */
+  function sortedAll() {
+    // 앱의 현재 정렬 기준을 그대로 쓰되, 필터·검색은 빼고 전체를 가져옴
+    const f = filter, q = searchQuery;
+    filter = 'all'; searchQuery = '';
+    const list = getFiltered();
+    filter = f; searchQuery = q;
+    return list;
+  }
+  function buildQueue() {
+    let list;
+    switch (S.scope.value) {
+      case 'view':         list = getFiltered(); break;
+      case 'all':          list = sortedAll(); break;
+      case 'toeic':        list = sortedAll().filter(w => isToeic(w)); break;
+      case 'toeic_undone': list = sortedAll().filter(w => isToeic(w) && !w.done); break;
+      default:             list = sortedAll().filter(w => !w.done);
+    }
+    if (S.order.value === 'newest') list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    if (S.order.value === 'shuffle') {
+      for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+    }
+    if (S.fromBm.checked && wordBookmarkId) {
+      const b = list.findIndex(w => w.id === wordBookmarkId);
+      if (b > 0) list = list.slice(b);
+    }
+    const n = parseInt(S.count.value, 10);
+    if (n > 0) list = list.slice(0, n);
+    return list;
+  }
+
+  /* ── 화면 표시 ── */
+  function show(w, revealMeaning = true) {
+    if (!w) {
+      elPos.textContent = '';
+      elWord.textContent = words.length ? '▶ 를 누르면 시작해요' : '단어를 불러오는 중…';
+      elMeaning.textContent = ''; elMemo.textContent = '';
+      btnMark.disabled = true;
+      return;
+    }
+    elPos.textContent = `${idx + 1} / ${queue.length}`;
+    elWord.textContent = w.word;
+    elMeaning.textContent = revealMeaning ? w.meaning : '…';
+    elMemo.textContent = revealMeaning ? (w.example || '') : '';
+    btnMark.disabled = false;
+    btnMark.textContent = w.done ? '↩ 외움 표시 취소' : '✔ 이 단어 외웠어요';
+  }
+  function setPlayingUI(on) {
+    btnPlay.textContent = on ? '⏸' : '▶';
+    btnPlay.setAttribute('aria-label', on ? '일시정지' : '재생');
+  }
+
+  /* ── 화면 꺼짐 방지 ── */
+  async function keepAwake(on) {
+    try {
+      if (on && 'wakeLock' in navigator && !wakeLock) {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+    } catch (e) { /* 지원하지 않는 기기는 무시 */ }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && playing) keepAwake(true);
+  });
+
+  /* ── 재생 루프 ── */
+  async function playFrom(start) {
+    const token = ++runToken;
+    idx = start;
+    while (playing && token === runToken) {
+      if (idx >= queue.length) {
+        if (cfg().loop && queue.length) { idx = 0; }
+        else { stop(); elPos.textContent = '다 들었어요 👏'; return; }
+      }
+      const w = queue[idx];
+      const c = cfg();
+      show(w, !c.quiz);
+      for (let r = 0; r < c.repeat; r++) {
+        await speak(w.word, 'en-US', token);
+        if (r < c.repeat - 1) await wait(700, token);
+      }
+      if (c.quiz) { await wait(2000, token); if (token === runToken) show(w, true); }
+      if (c.meaning) { await wait(500, token); await speak(w.meaning, 'ko-KR', token); }
+      if (c.memo && w.example) { await wait(400, token); await speak(w.example, hasHangul(w.example) ? 'ko-KR' : 'en-US', token); }
+      await wait(c.gap, token);
+      if (token !== runToken) return;
+      idx++;
+    }
+  }
+  function play() {
+    if (!supported) { elWord.textContent = '이 브라우저는 음성 읽기를 지원하지 않아요'; return; }
+    if (!queue.length || idx >= queue.length) { queue = buildQueue(); idx = 0; }
+    if (!queue.length) { elPos.textContent = ''; elWord.textContent = '들을 단어가 없어요'; elMeaning.textContent = '설정에서 범위를 바꿔 보세요'; return; }
+    playing = true;
+    setPlayingUI(true);
+    keepAwake(true);
+    synth.cancel();
+    // iOS: 첫 발화는 반드시 사용자 터치 안에서 시작돼야 함 → 바로 호출
+    playFrom(idx);
+  }
+  function stop() {
+    playing = false;
+    runToken++;
+    if (synth) synth.cancel();
+    setPlayingUI(false);
+    keepAwake(false);
+  }
+  function jump(delta) {
+    if (!queue.length) { queue = buildQueue(); idx = 0; }
+    if (!queue.length) return;
+    idx = Math.min(Math.max(idx + delta, 0), queue.length - 1);
+    if (playing) { synth.cancel(); playFrom(idx); }
+    else show(queue[idx]);
+  }
+
+  /* ── 열기/닫기 ── */
+  function openListen() {
+    overlay.classList.add('open');
+    overlay.setAttribute('aria-hidden', 'false');
+    queue = []; idx = 0;
+    show(null);
+  }
+  function closeListen() {
+    stop();
+    overlay.classList.remove('open');
+    overlay.setAttribute('aria-hidden', 'true');
+    render(); updateStatus();
+  }
+
+  /* ── 이벤트 ── */
+  $('btnListenOpen').addEventListener('click', openListen);
+  $('btnListenClose').addEventListener('click', closeListen);
+  overlay.addEventListener('click', e => { if (e.target === overlay) closeListen(); });
+  btnPlay.addEventListener('click', () => (playing ? stop() : play()));
+  btnPrev.addEventListener('click', () => jump(-1));
+  btnNext.addEventListener('click', () => jump(1));
+  btnMark.addEventListener('click', () => {
+    const w = queue[idx];
+    if (!w) return;
+    w.done = !w.done;
+    w.updatedAt = Date.now();
+    sbUpdate(w);
+    updateStatus();
+    btnMark.textContent = w.done ? '↩ 외움 표시 취소' : '✔ 이 단어 외웠어요';
+  });
+  for (const k in S) S[k].addEventListener('change', () => {
+    saveSettings();
+    // 범위·순서·개수를 바꾸면 다음 재생 때 목록을 새로 만듦
+    if (['scope', 'order', 'count', 'fromBm'].includes(k)) { stop(); queue = []; idx = 0; show(null); }
+  });
+
+  const link = location.origin + location.pathname + '?listen';
+  $('listenLink').textContent = link;
+
+  loadSettings();
+  if (new URLSearchParams(location.search).has('listen')) openListen();
+})();
 </script>
 </body>
 </html>
