@@ -685,6 +685,12 @@
     .sc-player .now { flex: 1; min-width: 0; font-size: var(--fs-xs); color: var(--c-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sc-player.idle #btnScBack, .sc-player.idle #btnScFwd, .sc-player.idle .now { display: none; }
     .sc-player:not(.idle) { left: 12px; }
+    .sleep-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-content: center; margin: 10px 0 4px; font-size: .85rem; color: var(--c-text-muted); }
+    .sleep-row button { border: 1px solid var(--c-border); background: var(--c-surface, #fff); color: var(--c-text); border-radius: 999px; padding: 3px 10px; font-size: .82rem; cursor: pointer; }
+    .sleep-row button.on { background: var(--c-primary); border-color: var(--c-primary); color: #fff; }
+    .sleep-left { width: 100%; text-align: center; font-size: .8rem; color: var(--c-primary); min-height: 1em; }
+    .sc-opts .sleep-row { justify-content: flex-start; margin: 4px 0 0; }
+    .sc-opts .sleep-left { text-align: left; }
     .sc-opts {
       position: fixed; right: 12px; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 50; display: none;
       flex-direction: column; gap: 8px; background: var(--c-surface); border: 1px solid var(--c-border);
@@ -863,6 +869,7 @@
         <label><input type="checkbox" id="scStage"> 장면 설명도 읽기</label>
         <label><input type="checkbox" id="scAutoNext" checked> 다음 화 이어서</label>
         <label><input type="checkbox" id="scFollow" checked> 읽는 줄 따라가기</label>
+        <div class="sleep-row"><span>⏲ 꺼짐 예약</span><button data-min="0" class="on">없음</button><button data-min="10">10분</button><button data-min="20">20분</button><button data-min="30">30분</button><span class="sleep-left"></span></div>
       </div>
       <div class="sc-player idle" id="scPlayer">
         <button id="btnScBack" aria-label="이전 대사">⏮</button>
@@ -1131,6 +1138,45 @@ async function callOpenRouter(prompt, maxTokens = 800, model, signal) {
 }
 
 /* 번역·뜻 채우기용: 단어 찾기와 같은 OpenRouter 모델을 차례로 시도하고, 모두 실패하면 Claude */
+/* ════════════════════════════════════════════════════
+   꺼짐 예약 (10·20·30분 뒤 듣기 멈춤) — 단어 듣기·대본 듣기 공용
+═══════════════════════════════════════════════════ */
+const sleepTimer = (() => {
+  let endAt = 0, tick = null;
+  const stops = [];
+  function render() {
+    const left = endAt ? Math.max(0, endAt - Date.now()) : 0;
+    const min = endAt ? (document.querySelector('.sleep-row button.on')?.dataset.min || '0') : '0';
+    document.querySelectorAll('.sleep-row').forEach(r => {
+      r.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.min === min));
+      const m = Math.floor(left / 60000), sec = Math.floor(left / 1000) % 60;
+      r.querySelector('.sleep-left').textContent = endAt ? `${m}:${String(sec).padStart(2, '0')} 뒤에 꺼져요` : '';
+    });
+  }
+  function fire() {
+    endAt = 0; clearInterval(tick); tick = null;
+    document.querySelectorAll('.sleep-row button').forEach(b => b.classList.toggle('on', b.dataset.min === '0'));
+    stops.forEach(f => { try { f(); } catch (e) { console.warn(e); } });
+    render();
+  }
+  function set(min) {
+    clearInterval(tick); tick = null; endAt = 0;
+    document.querySelectorAll('.sleep-row button').forEach(b => b.classList.toggle('on', b.dataset.min === String(min)));
+    if (min > 0) {
+      endAt = Date.now() + min * 60000;
+      tick = setInterval(() => { if (Date.now() >= endAt) fire(); else render(); }, 1000);
+    }
+    render();
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.sleep-row button'); if (!b) return;
+    set(+b.dataset.min);
+  });
+  // 화면이 꺼졌다 켜졌을 때 시간이 이미 지났으면 바로 멈춤
+  document.addEventListener('visibilitychange', () => { if (endAt && Date.now() >= endAt) fire(); });
+  return { set, onFire: f => stops.push(f), get active() { return !!endAt; } };
+})();
+
 async function askAI(prompt, maxTokens = 600, opts = {}) {
   // opts.timeoutMs: 모델 하나당 제한 시간, opts.models: 시도할 OpenRouter 모델 순서
   const models = opts.models || LOOKUP_MODELS;
@@ -3170,6 +3216,7 @@ deduplicateRoots();
       <button class="listen-btn main" id="btnListenPlay" aria-label="재생">▶</button>
       <button class="listen-btn" id="btnListenNext" aria-label="다음 단어">⏭</button>
     </div>
+    <div class="sleep-row"><span>⏲ 꺼짐 예약</span><button data-min="0" class="on">없음</button><button data-min="10">10분</button><button data-min="20">20분</button><button data-min="30">30분</button><span class="sleep-left"></span></div>
     <div class="listen-review-btns" id="listenReviewBtns">
       <button class="btn btn-primary btn-sm" id="btnListenGood">✔ 기억남</button>
       <button class="btn btn-ghost btn-sm" id="btnListenAgain">↺ 헷갈림</button>
@@ -3450,6 +3497,7 @@ deduplicateRoots();
     // iOS: 첫 발화는 반드시 사용자 터치 안에서 시작돼야 함 → 바로 호출
     playFrom(idx);
   }
+  sleepTimer.onFire(() => { if (playing) stop(); });
   function stop() {
     playing = false;
     runToken++;
@@ -3539,9 +3587,16 @@ deduplicateRoots();
         setTimeout(() => {
           if (playing && (speechBlocked || !speechStarted)) {
             stop();
-            elWord.textContent = '▶ 를 눌러 시작하세요';
+            elWord.textContent = '화면 아무 데나 눌러 시작하세요';
             elMeaning.textContent = '휴대폰이 자동 재생을 막아서 한 번만 눌러 주셔야 해요';
             btnPlay.focus();
+            // 버튼을 찾지 않아도 되게: 화면 어디를 눌러도 시작
+            const anyTap = e => {
+              if (e.target.closest('button, select, input, label')) return;
+              overlay.removeEventListener('click', anyTap);
+              if (!playing) play();
+            };
+            overlay.addEventListener('click', anyTap);
           }
         }, 1500);
       };
@@ -3924,6 +3979,7 @@ deduplicateRoots();
     keepAwake(true);
     runFrom(i);
   }
+  sleepTimer.onFire(() => { if (playing) stopPlay(); });
   function stopPlay() {
     playing = false; playToken++;
     if ('speechSynthesis' in window) speechSynthesis.cancel();
