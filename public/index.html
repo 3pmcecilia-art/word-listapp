@@ -761,7 +761,7 @@
     <div class="friends-row form-group" id="friendsRow">
       <label for="inSource">장면<span class="opt">(선택)</span></label>
       <input type="text" id="inSource" placeholder="예: S01E03 챈들러" maxlength="100" autocomplete="off">
-      <p class="info-msg" style="display:block">뜻은 비워 둬도 돼요(자동으로 채워져요). 저장하면 내일부터 1·3·7·14·30·60일 간격으로 「오늘 복습」에 나와요.</p>
+      <p class="info-msg" style="display:block">뜻은 비워 둬도 돼요(자동으로 채워져요). 저장하면 내일부터 1·3·7·14·30·60일 간격으로 「복습」에 나와요.</p>
       <p class="srs-warn" id="srsWarn">Supabase에 복습용 칸이 아직 없어서 프렌즈 표현을 저장할 수 없어요. supabase/friends_srs.sql 안내를 따라 먼저 설정해 주세요.</p>
     </div>
   </section>
@@ -774,7 +774,7 @@
       <button class="tab-btn"        data-filter="done"   role="tab" aria-selected="false">완료</button>
       <button class="tab-btn"        data-filter="toeic"  role="tab" aria-selected="false">토익</button>
       <button class="tab-btn"        data-filter="friends" role="tab" aria-selected="false">🎬 프렌즈</button>
-      <button class="tab-btn"        data-filter="review" role="tab" aria-selected="false" id="tabReview">📅 오늘 복습</button>
+      <button class="tab-btn"        data-filter="review" role="tab" aria-selected="false" id="tabReview">📅 복습</button>
     </div>
     <button class="btn btn-primary btn-sm" id="btnListenOpen" style="flex-shrink:0">🎧 듣기</button>
     <button class="btn btn-ghost btn-sm" id="btnJumpWordBookmark" style="display:none;flex-shrink:0">📍 이동</button>
@@ -1215,7 +1215,7 @@ function updateStatus() {
   progressFill.style.width = `${pct}%`;
   congrats.classList.toggle('show', total > 0 && done === total);
   const tabReview = document.getElementById('tabReview');
-  if (tabReview) { const n = words.filter(isDue).length; tabReview.textContent = n ? `📅 오늘 복습 ${n}` : '📅 오늘 복습'; }
+  if (tabReview) { const n = words.filter(isDue).length; tabReview.textContent = n ? `📅 복습 ${n}` : '📅 복습'; }
 }
 
 /* ════════════════════════════════════════════════════
@@ -3126,7 +3126,7 @@ deduplicateRoots();
     <div class="listen-settings">
       <label class="full">들을 단어
         <select id="lsScope">
-          <option value="review">📅 오늘 복습할 것</option>
+          <option value="review">📅 복습할 것</option>
           <option value="friends_undone">🎬 프렌즈 · 외우지 않은 표현</option>
           <option value="undone">외우지 않은 단어</option>
           <option value="toeic_undone">토익 · 외우지 않은 단어</option>
@@ -3189,7 +3189,7 @@ deduplicateRoots();
     <p class="listen-note">
       휴대폰 기본 음성으로 읽어요. 재생 중에는 화면이 꺼지지 않게 유지해요.<br>
       바로가기 주소: <b id="listenLink"></b> (알람이나 홈 화면에 추가해 두면 바로 열려요)<br>
-      오늘 복습만 듣기: 주소 끝을 <b>?listen=review</b>로, 프렌즈만 듣기: <b>?listen=friends</b>
+      복습만 듣기: 주소 끝을 <b>?listen=review</b>로, 프렌즈만 듣기: <b>?listen=friends</b>
     </p>
   </div>
 </div>
