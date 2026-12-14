@@ -1065,11 +1065,12 @@ async function sbInsertMany(arr) {
 /* ════════════════════════════════════════════════════
    Anthropic API 호출 (서버리스 프록시)
 ═══════════════════════════════════════════════════ */
-async function callClaude(prompt, maxTokens = 512) {
+async function callClaude(prompt, maxTokens = 512, signal) {
   const res = await fetch('/api/claude', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ prompt, maxTokens }),
+    signal,
   });
 
   if (!res.ok) {
@@ -1130,13 +1131,27 @@ async function callOpenRouter(prompt, maxTokens = 800, model, signal) {
 }
 
 /* 번역·뜻 채우기용: 단어 찾기와 같은 OpenRouter 모델을 차례로 시도하고, 모두 실패하면 Claude */
-async function askAI(prompt, maxTokens = 600) {
+async function askAI(prompt, maxTokens = 600, opts = {}) {
+  // opts.timeoutMs: 모델 하나당 제한 시간, opts.models: 시도할 OpenRouter 모델 순서
+  const models = opts.models || LOOKUP_MODELS;
+  const ms = opts.timeoutMs || 20000;
+  const withTimeout = async (fn) => {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), ms);
+    try { return await fn(ctl.signal); } finally { clearTimeout(t); }
+  };
   let lastErr;
-  for (const model of LOOKUP_MODELS) {
-    try { return await callOpenRouter(prompt, maxTokens, model); }
-    catch (e) { lastErr = e; console.warn(`[askAI] ${model} 실패:`, e.message); }
+  const tryClaude = async () => {
+    try { return { ok: await withTimeout(sig => callClaude(prompt, maxTokens, sig)) }; }
+    catch (e) { lastErr = lastErr || e; console.warn('[askAI] claude 실패:', e.message); return null; }
+  };
+  for (let k = 0; k < models.length; k++) {
+    try { return await withTimeout(sig => callOpenRouter(prompt, maxTokens, models[k], sig)); }
+    catch (e) { lastErr = e; console.warn(`[askAI] ${models[k]} 실패:`, e.message); }
+    if (k === 0 && opts.claudeSecond) { const r = await tryClaude(); if (r) return r.ok; }
   }
-  try { return await callClaude(prompt, maxTokens); } catch (e) { throw lastErr || e; }
+  if (!opts.claudeSecond) { const r = await tryClaude(); if (r) return r.ok; }
+  throw lastErr || new Error('AI 응답 없음');
 }
 
 /* ════════════════════════════════════════════════════
@@ -3747,6 +3762,11 @@ deduplicateRoots();
   const KO_KEY = 'wordbook_script_ko';
   let koCache = {}; try { koCache = JSON.parse(localStorage.getItem(KO_KEY) || '{}'); } catch (e) {}
   const openKo = new Set();
+  function keepVisible(el) {
+    // 아래쪽 재생 버튼에 가리지 않게 살짝 올려 줌
+    const r = el.getBoundingClientRect(), limit = window.innerHeight - 90;
+    if (r.bottom > limit) window.scrollBy({ top: r.bottom - limit, behavior: 'smooth' });
+  }
   async function toggleKo(i, lineEl) {
     const txt = lineEl.querySelector('.sc-txt');
     const existing = txt.querySelector('.sc-ko');
@@ -3756,17 +3776,20 @@ deduplicateRoots();
     const box = document.createElement('div');
     box.className = 'sc-ko';
     txt.appendChild(box);
-    if (koCache[key]) { box.textContent = koCache[key]; return; }
+    if (koCache[key]) { box.textContent = koCache[key]; keepVisible(box); return; }
     box.classList.add('loading'); box.textContent = '번역 중…';
+    keepVisible(box);
     const ctx = current.lines.slice(Math.max(0, i - 3), i).join('\n');
     try {
       const r = await askAI(
         `미드 프렌즈 ${current.id}의 대본입니다.\n앞 대사:\n${ctx}\n\n번역할 줄:\n${current.lines[i]}\n\n` +
         `번역할 줄만 자연스러운 한국어 구어체로 번역하세요. 말하는 사람 이름은 빼고, 괄호 속 지문은 (괄호)로 함께 번역하세요. ` +
-        `JSON으로만 답하세요: {"ko": "..."}`, 400);
+        `JSON으로만 답하세요: {"ko": "..."}`, 400,
+        { timeoutMs: 12000, claudeSecond: true, models: [LOOKUP_MODELS[0], 'google/gemma-4-26b-a4b-it:free'] });
       koCache[key] = (r.ko || '').trim();
       localStorage.setItem(KO_KEY, JSON.stringify(koCache));
       box.classList.remove('loading'); box.textContent = koCache[key] || '번역 결과가 없어요';
+      keepVisible(box);
     } catch (e) {
       box.textContent = '번역하지 못했어요. 다시 눌러 주세요.'; openKo.delete(i);
       setTimeout(() => box.remove(), 2500);
