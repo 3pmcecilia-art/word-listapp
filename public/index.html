@@ -657,6 +657,19 @@
     .sc-line.playing { background: var(--c-primary-light); }
     mark.sc-saved { background: #fde68a; padding: 0 1px; border-radius: 3px; }
     .sc-nav { display: flex; justify-content: space-between; gap: var(--sp-sm); margin-top: var(--sp-md); }
+    .sc-player {
+      position: sticky; bottom: 0; z-index: 50; margin-top: var(--sp-md);
+      background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--r-lg);
+      padding: var(--sp-sm) var(--sp-md) calc(var(--sp-sm) + env(safe-area-inset-bottom));
+      box-shadow: 0 -4px 16px rgba(0,0,0,.08);
+    }
+    .sc-player .ctl { display: flex; align-items: center; justify-content: center; gap: var(--sp-md); }
+    .sc-player .ctl button { width: 44px; height: 44px; border-radius: var(--r-full); border: 1px solid var(--c-border); background: var(--c-surface); font-size: 1.1rem; cursor: pointer; }
+    .sc-player .ctl button.main { width: 56px; height: 56px; background: var(--c-primary); color: #fff; border: none; font-size: 1.5rem; }
+    .sc-player .now { text-align: center; font-size: var(--fs-xs); color: var(--c-text-muted); margin-bottom: 4px; min-height: 1.2em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sc-player .opts { display: flex; flex-wrap: wrap; gap: 4px var(--sp-md); justify-content: center; margin-top: 6px; font-size: var(--fs-xs); color: var(--c-text-muted); }
+    .sc-player .opts label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+    .sc-player select { padding: 2px 4px; border: 1px solid var(--c-border); border-radius: var(--r-sm); font-size: var(--fs-xs); background: var(--c-surface); }
     .sc-float { position: fixed; z-index: 900; display: none; transform: translate(-50%, -110%); }
     .sc-float.show { display: block; }
     .sc-modal { position: fixed; inset: 0; z-index: 1000; display: none; background: rgba(15,23,42,.5); align-items: flex-end; justify-content: center; }
@@ -810,11 +823,25 @@
 
     <div id="scReader" style="display:none">
       <h2 class="sc-title" id="scTitle"></h2>
-      <p class="sc-hint">표현을 손가락이나 마우스로 <b>드래그해서 선택</b>하면 ⭐ 저장 버튼이 나와요. 줄 끝의 ⭐는 대사 한 줄 전체를 저장해요. 🔊로 대사를 들을 수 있어요.</p>
+      <p class="sc-hint">아래 <b>▶</b>를 누르면 에피소드를 처음부터 끝까지 이어서 들려줘요. 🔊를 누르면 그 대사부터 이어서 들어요. 표현을 <b>드래그해서 선택</b>하면 ⭐ 저장 버튼이 나오고, 줄 끝의 ⭐는 대사 한 줄을 저장해요.</p>
       <div class="sc-body" id="scBody"></div>
       <div class="sc-nav">
         <button class="btn btn-ghost btn-sm" id="btnScPrev">◀ 이전 에피소드</button>
         <button class="btn btn-ghost btn-sm" id="btnScNext">다음 에피소드 ▶</button>
+      </div>
+      <div class="sc-player" id="scPlayer">
+        <div class="now" id="scNow">▶ 를 누르면 에피소드 대본을 처음부터 이어서 들려줘요</div>
+        <div class="ctl">
+          <button id="btnScBack" aria-label="이전 대사">⏮</button>
+          <button class="main" id="btnScPlay" aria-label="재생">▶</button>
+          <button id="btnScFwd" aria-label="다음 대사">⏭</button>
+        </div>
+        <div class="opts">
+          <label>속도 <select id="scRate"><option value="0.75">느리게</option><option value="0.9" selected>조금 느리게</option><option value="1">보통</option><option value="1.1">조금 빠르게</option></select></label>
+          <label><input type="checkbox" id="scStage"> 장면 설명도 읽기</label>
+          <label><input type="checkbox" id="scAutoNext" checked> 다음 화 이어서</label>
+          <label><input type="checkbox" id="scFollow" checked> 읽는 줄 따라가기</label>
+        </div>
       </div>
     </div>
   </div><!-- /page-script -->
@@ -3584,9 +3611,11 @@ deduplicateRoots();
     if (selectId) $('scEp').value = selectId;
   }
 
-  async function openEpisode(id) {
+  async function openEpisode(id, continuing) {
     const meta = episodes.find(e => e.id === id);
     if (!meta) return;
+    if (!continuing && typeof stopPlay === 'function' && playing) stopPlay();
+    playIdx = 0;
     localStorage.setItem(LAST_KEY, id);
     $('scSeason').value = meta.season;
     if ($('scEp').value !== id) fillEpisodes(meta.season, id);
@@ -3596,6 +3625,7 @@ deduplicateRoots();
     current = { id, title: meta.title, lines: body.split('\n') };
     renderScript();
     const pos = JSON.parse(localStorage.getItem(POS_KEY) || '{}')[id];
+    if (continuing) return;
     if (pos) setTimeout(() => window.scrollTo(0, pos), 50);
     else $('page-script').scrollIntoView();
   }
@@ -3628,18 +3658,136 @@ deduplicateRoots();
     }).join('');
   }
 
-  /* ── 소리 ── */
-  function speakEn(text, el) {
-    if (!('speechSynthesis' in window)) return;
+  /* ── 소리: 에피소드 이어 듣기 ── */
+  const PLAY_KEY = 'wordbook_script_player';
+  const FEMALE = /^(monica|rachel|phoebe|carol|susan|janice|emily|mona|amy|erica|charlie|kathy|julie|ursula|mrs\.? geller|judy|elizabeth|tag|rachel and monica)/i;
+  const MALE = /^(ross|chandler|joey|gunther|richard|mike|paul|jack|mr\.? geller|frank|tag|pete|david|eddie|ben)/i;
+  let playing = false, playIdx = 0, playToken = 0, wake = null;
+  const enVoices = () => speechSynthesis.getVoices().filter(v => /^en[-_]/i.test(v.lang));
+  const hash = t => [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  function voiceFor(speaker) {
+    const vs = enVoices(); const us = vs.filter(v => /^en[-_]US/i.test(v.lang));
+    const pool = us.length ? us : vs;
+    const name = (speaker || '').trim();
+    const fem = FEMALE.test(name), mal = MALE.test(name);
+    let cands = pool;
+    if (fem) cands = pool.filter(v => /female|samantha|victoria|karen|zira|susan|allison|ava|joanna|aria|jenny|google us english/i.test(v.name));
+    if (mal) cands = pool.filter(v => /\bmale|daniel|alex|david|fred|tom|guy|mark|aaron|eric|davis/i.test(v.name) && !/female/i.test(v.name));
+    if (!cands.length) cands = pool;
+    const h = hash(name || 'narrator');
+    // 목소리가 한두 개뿐인 기기에서도 인물이 구분되도록 높낮이를 다르게
+    const pitch = !name ? 1 : fem ? 1.15 + (h % 3) * 0.07 : mal ? 0.8 + (h % 3) * 0.07 : 0.9 + (h % 5) * 0.07;
+    return { voice: cands.length ? cands[h % cands.length] : null, pitch };
+  }
+  function chunks(text) {
+    // 긴 문장이 중간에 끊기지 않게 문장 단위로 나눔
+    const parts = text.match(/[^.!?]+[.!?]*\s*/g) || [text];
+    const out = []; let cur = '';
+    for (const p of parts) { if ((cur + p).length > 160 && cur) { out.push(cur.trim()); cur = ''; } cur += p; }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  }
+  function sayOnce(text, speaker, token) {
+    return new Promise(resolve => {
+      if (token !== playToken || !text) return resolve();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-US';
+      const { voice, pitch } = voiceFor(speaker);
+      if (voice) u.voice = voice;
+      u.pitch = pitch; u.rate = parseFloat($('scRate').value);
+      let done = false;
+      const fin = () => { if (!done) { done = true; clearTimeout(g); resolve(); } };
+      const g = setTimeout(fin, 5000 + text.length * 160 / u.rate);
+      u.onend = fin; u.onerror = fin;
+      speechSynthesis.speak(u);
+    });
+  }
+  const pause = (ms, token) => new Promise(r => setTimeout(r, token === playToken ? ms : 0));
+  function spoken(i) {
+    const line = current.lines[i] || '';
+    const { speaker, text } = parseLine(line);
+    if (speaker) return { speaker, text: text.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim() };
+    if ($('scStage').checked && /^[\[(]/.test(line)) return { speaker: '', text: line.replace(/^[\[(]\s*|\s*[\])]$/g, '').replace(/^Scene:\s*/i, '') };
+    return null;
+  }
+  function mark(i) {
+    document.querySelectorAll('#scBody .sc-line.playing').forEach(x => x.classList.remove('playing'));
+    const el = document.querySelector(`#scBody .sc-line[data-i="${i}"]`);
+    if (el) {
+      el.classList.add('playing');
+      if ($('scFollow').checked) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }
+  async function keepAwake(on) {
+    try {
+      if (on && 'wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
+      else if (!on && wake) { await wake.release(); wake = null; }
+    } catch (e) {}
+  }
+  async function runFrom(i) {
+    const token = ++playToken;
+    playIdx = i;
+    while (playing && token === playToken) {
+      if (!current || playIdx >= current.lines.length) {
+        const k = episodes.findIndex(e => e.id === current?.id);
+        if ($('scAutoNext').checked && episodes[k + 1]) {
+          await openEpisode(episodes[k + 1].id, true);
+          if (token !== playToken) return;
+          playIdx = 0; continue;
+        }
+        stopPlay(); $('scNow').textContent = '에피소드 끝 👏'; return;
+      }
+      const sp = spoken(playIdx);
+      if (sp && sp.text) {
+        mark(playIdx);
+        $('scNow').textContent = `${current.id} · ${sp.speaker ? sp.speaker + ': ' : ''}${sp.text}`;
+        for (const c of chunks(sp.text)) await sayOnce(c, sp.speaker, token);
+        await pause(250, token);
+      }
+      if (token !== playToken) return;
+      playIdx++;
+    }
+  }
+  function startPlay(i = playIdx) {
+    if (!('speechSynthesis' in window) || !current) return;
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text.replace(/\([^)]*\)/g, ' ').trim());
-    u.lang = 'en-US'; u.rate = 0.9;
-    const v = speechSynthesis.getVoices().filter(v => /^en[-_]US/i.test(v.lang));
-    if (v.length) u.voice = v.find(x => /google|samantha|natural|enhanced/i.test(x.name)) || v[0];
-    document.querySelectorAll('.sc-line.playing').forEach(x => x.classList.remove('playing'));
-    if (el) { el.classList.add('playing'); u.onend = () => el.classList.remove('playing'); }
+    playing = true; $('btnScPlay').textContent = '⏸'; $('btnScPlay').setAttribute('aria-label', '일시정지');
+    keepAwake(true);
+    runFrom(i);
+  }
+  function stopPlay() {
+    playing = false; playToken++;
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    $('btnScPlay').textContent = '▶'; $('btnScPlay').setAttribute('aria-label', '재생');
+    keepAwake(false);
+  }
+  function skip(d) {
+    if (!current) return;
+    let i = playIdx + d;
+    while (current.lines[i] !== undefined && !spoken(i)) i += d;   // 대사 줄로 이동
+    if (current.lines[i] === undefined) return;
+    if (playing) { speechSynthesis.cancel(); runFrom(i); } else { playIdx = i; mark(i); const sp = spoken(i); $('scNow').textContent = sp ? `${sp.speaker ? sp.speaker + ': ' : ''}${sp.text}` : ''; }
+  }
+  // 하위 호환: 저장 창의 듣기 버튼
+  function speakEn(text) {
+    if (!('speechSynthesis' in window)) return;
+    stopPlay();
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = parseFloat($('scRate').value);
+    const v = voiceFor(''); if (v.voice) u.voice = v.voice;
     speechSynthesis.speak(u);
   }
+  // 재생 설정 저장
+  (() => {
+    let st = {}; try { st = JSON.parse(localStorage.getItem(PLAY_KEY) || '{}'); } catch (e) {}
+    if (st.rate) $('scRate').value = st.rate;
+    ['scStage', 'scAutoNext', 'scFollow'].forEach(k => { if (k in st) $(k).checked = st[k]; });
+    const save = () => localStorage.setItem(PLAY_KEY, JSON.stringify({ rate: $('scRate').value, scStage: $('scStage').checked, scAutoNext: $('scAutoNext').checked, scFollow: $('scFollow').checked }));
+    ['scRate', 'scStage', 'scAutoNext', 'scFollow'].forEach(k => $(k).addEventListener('change', save));
+  })();
+  $('btnScPlay').addEventListener('click', () => (playing ? stopPlay() : startPlay()));
+  $('btnScBack').addEventListener('click', () => skip(-1));
+  $('btnScFwd').addEventListener('click', () => skip(1));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && playing) keepAwake(true); });
 
   /* ── 저장 창 ── */
   let draft = null;
@@ -3731,7 +3879,7 @@ deduplicateRoots();
   $('scBody').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const i = +b.dataset.i, { text } = parseLine(current.lines[i]);
-    if (b.classList.contains('sc-say')) speakEn(text, b.closest('.sc-line'));
+    if (b.classList.contains('sc-say')) startPlay(i);
     if (b.classList.contains('sc-star')) openSave(text.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim(), i);
   });
   $('btnScCancel').addEventListener('click', closeSave);
