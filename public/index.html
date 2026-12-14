@@ -761,7 +761,7 @@
     <div class="friends-row form-group" id="friendsRow">
       <label for="inSource">장면<span class="opt">(선택)</span></label>
       <input type="text" id="inSource" placeholder="예: S01E03 챈들러" maxlength="100" autocomplete="off">
-      <p class="info-msg" style="display:block">저장하면 내일부터 1·3·7·14·30·60일 간격으로 「오늘 복습」에 나와요.</p>
+      <p class="info-msg" style="display:block">뜻은 비워 둬도 돼요(자동으로 채워져요). 저장하면 내일부터 1·3·7·14·30·60일 간격으로 「오늘 복습」에 나와요.</p>
       <p class="srs-warn" id="srsWarn">Supabase에 복습용 칸이 아직 없어서 프렌즈 표현을 저장할 수 없어요. supabase/friends_srs.sql 안내를 따라 먼저 설정해 주세요.</p>
     </div>
   </section>
@@ -823,7 +823,7 @@
 
     <div id="scReader" style="display:none">
       <h2 class="sc-title" id="scTitle"></h2>
-      <p class="sc-hint">아래 <b>▶</b>를 누르면 에피소드를 처음부터 끝까지 이어서 들려줘요. 🔊를 누르면 그 대사부터 이어서 들어요. 표현을 <b>드래그해서 선택</b>하면 ⭐ 저장 버튼이 나오고, 줄 끝의 ⭐는 대사 한 줄을 저장해요.</p>
+      <p class="sc-hint">아래 <b>▶</b>를 누르면 에피소드를 처음부터 끝까지 이어서 들려줘요. 🔊를 누르면 그 대사부터 이어서 들어요. 표현을 <b>드래그해서 선택</b>하고 ⭐를 누르면 바로 저장돼요(뜻은 자동으로 채워져요). 줄 끝의 ⭐는 대사 한 줄을 저장해요.</p>
       <div class="sc-body" id="scBody"></div>
       <div class="sc-nav">
         <button class="btn btn-ghost btn-sm" id="btnScPrev">◀ 이전 에피소드</button>
@@ -1136,6 +1136,21 @@ function srsGood(w) {
 }
 function srsAgain(w) { srsStart(w); w.done = false; w.updatedAt = Date.now(); sbUpdate(w); }
 function srsStop(w) { w.srsStage = null; w.nextReview = null; w.updatedAt = Date.now(); sbUpdate(w); }
+/* 뜻이 비어 있는 프렌즈 표현은 저장 후 AI가 뜻·뉘앙스를 채움 */
+async function fillMeaningLater(w, line, speaker) {
+  try {
+    const r = await callClaude(
+      `미드 프렌즈 ${w.source || ''}의 표현입니다.\n` + (line ? `대사(${speaker || '?'}): "${line}"\n` : '') + `표현: "${w.word}"\n` +
+      `이 장면에서 이 표현의 뜻을 한국어로 짧고 자연스럽게, 그리고 원어민 뉘앙스나 쓰임을 한국어 한두 문장으로 알려 주세요. ` +
+      `JSON으로만 답하세요: {"meaning": "...", "nuance": "..."}`, 300);
+    const cur = words.find(x => x.id === w.id);
+    if (!cur) return;
+    if (!cur.meaning && r.meaning) cur.meaning = r.meaning;
+    if (r.nuance && !(cur.example || '').startsWith(r.nuance)) cur.example = r.nuance + (cur.example ? '\n' + cur.example : '');
+    cur.updatedAt = Date.now();
+    sbUpdate(cur); render(); updateStatus();
+  } catch (e) { console.warn('뜻 자동 채우기 실패', e); }
+}
 function fmtShort(ts) { const d = new Date(ts); return `${d.getMonth() + 1}/${d.getDate()}`; }
 
 function saveWordManualOrder(ids) {
@@ -1756,7 +1771,7 @@ function validateAndAdd() {
     inWord.classList.add('err'); errWord.classList.add('show'); valid = false;
   } else { clearAddError(inWord, errWord); }
 
-  if (!wasLookingUp && !meaning) {
+  if (!wasLookingUp && !meaning && !document.getElementById('chkFriends').checked) {
     inMeaning.classList.add('err'); errMeaning.classList.add('show'); valid = false;
   } else { clearAddError(inMeaning, errMeaning); }
 
@@ -1781,6 +1796,7 @@ function validateAndAdd() {
     srsStart(newWord);
   }
   words.unshift(newWord);
+  if (asFriends && !meaning) setTimeout(() => fillMeaningLater(newWord), 0);
   if (document.getElementById('chkToeic').checked) { toeicIds.add(newId); saveToeicIds(); }
   sbInsert(newWord);
   lookupData = null;
@@ -3438,6 +3454,30 @@ deduplicateRoots();
     const map = { review: 'review', friends: 'friends_undone', toeic: 'toeic_undone', all: 'all', undone: 'undone' };
     if (map[v]) S.scope.value = map[v];
     openListen();
+    // ?autoplay: 열리자마자 재생 시도. 오늘 복습할 게 없으면 저장한 프렌즈 표현 → 안 외운 단어 순으로 대신 들려줌
+    if (lp.has('autoplay')) {
+      const t0 = Date.now();
+      const tryStart = () => {
+        if (!words.length && Date.now() - t0 < 5000) return setTimeout(tryStart, 300);
+        queue = buildQueue();
+        for (const fb of ['friends_undone', 'undone']) {
+          if (queue.length) break;
+          S.scope.value = fb; queue = buildQueue();
+        }
+        idx = 0;
+        play();
+        // 휴대폰이 자동 재생을 막으면 크게 안내
+        setTimeout(() => {
+          if (playing && synth && !synth.speaking && !synth.pending) {
+            stop();
+            elWord.textContent = '▶ 를 눌러 시작하세요';
+            elMeaning.textContent = '휴대폰이 자동 재생을 막아서 한 번만 눌러 주셔야 해요';
+            btnPlay.focus();
+          }
+        }, 1500);
+      };
+      tryStart();
+    }
   }
 })();
 </script>
@@ -3791,6 +3831,24 @@ deduplicateRoots();
 
   /* ── 저장 창 ── */
   let draft = null;
+  // ⭐: 창 없이 바로 저장하고, 뜻·뉘앙스는 AI가 뒤에서 채움
+  function quickSave(exp, lineIdx) {
+    if (!exp) return;
+    if (!srsSupported) { alert('Supabase에 복습용 칸이 없어서 저장할 수 없어요. supabase/friends_srs.sql을 먼저 실행해 주세요.'); return; }
+    const { speaker, text } = parseLine(current.lines[lineIdx] || '');
+    const w = {
+      id: crypto.randomUUID(), word: exp, meaning: '',
+      example: text && text !== exp ? `“${text}”` : '',
+      done: false, etymology: null, createdAt: Date.now(), updatedAt: Date.now(),
+      category: 'friends', source: `${current.id}${speaker ? ' ' + speaker : ''}`,
+    };
+    srsStart(w);
+    words.unshift(w);
+    sbInsert(w);
+    render(); updateStatus(); renderScript();
+    $('scProgress').textContent = `⭐ 저장했어요: ${exp.length > 40 ? exp.slice(0, 40) + '…' : exp} (뜻은 자동으로 채워져요)`;
+    fillMeaningLater(w, text, speaker);
+  }
   function openSave(exp, lineIdx) {
     const { speaker, text } = parseLine(current.lines[lineIdx] || '');
     draft = { line: text, speaker };
@@ -3860,7 +3918,7 @@ deduplicateRoots();
   float.addEventListener('click', () => {
     if (!selInfo) return;
     float.classList.remove('show');
-    openSave(selInfo.exp, selInfo.i);
+    quickSave(selInfo.exp, selInfo.i);
     window.getSelection().removeAllRanges();
   });
 
@@ -3880,7 +3938,7 @@ deduplicateRoots();
     const b = e.target.closest('button'); if (!b) return;
     const i = +b.dataset.i, { text } = parseLine(current.lines[i]);
     if (b.classList.contains('sc-say')) startPlay(i);
-    if (b.classList.contains('sc-star')) openSave(text.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim(), i);
+    if (b.classList.contains('sc-star')) quickSave(text.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim(), i);
   });
   $('btnScCancel').addEventListener('click', closeSave);
   $('btnScSave').addEventListener('click', saveDraft);
