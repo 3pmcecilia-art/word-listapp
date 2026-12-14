@@ -636,6 +636,39 @@
     .listen-settings select { padding: 6px 8px; border: 1px solid var(--c-border); border-radius: var(--r-sm); background: var(--c-surface); font-size: .9rem; }
     .listen-settings .full { grid-column: 1 / -1; }
     .listen-note { font-size: .78rem; color: var(--c-text-light); margin-top: var(--sp-md); line-height: 1.5; }
+    /* ── 대본 공부 ─────────────────────────────────────────── */
+    .sc-toolbar { display: flex; gap: var(--sp-sm); flex-wrap: wrap; align-items: center; margin-bottom: var(--sp-md); }
+    .sc-toolbar select { padding: 8px 10px; border: 1px solid var(--c-border); border-radius: var(--r-sm); background: var(--c-surface); font-size: var(--fs-sm); max-width: 100%; }
+    .sc-toolbar #scEp { flex: 1; min-width: 180px; }
+    .sc-empty { text-align: center; padding: var(--sp-xl) var(--sp-md); color: var(--c-text-muted); background: var(--c-surface); border: 1px dashed var(--c-border); border-radius: var(--r-lg); line-height: 1.7; }
+    .sc-progress { font-size: var(--fs-sm); color: var(--c-primary); margin-bottom: var(--sp-sm); }
+    .sc-title { font-size: 1.15rem; font-weight: 700; margin: 0 0 var(--sp-sm); }
+    .sc-hint { font-size: var(--fs-xs); color: var(--c-text-light); margin-bottom: var(--sp-md); }
+    .sc-body { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--r-lg); padding: var(--sp-sm); }
+    .sc-line { display: flex; gap: 6px; align-items: flex-start; padding: 6px 4px; border-radius: var(--r-sm); line-height: 1.6; font-size: .98rem; }
+    .sc-line:hover { background: var(--c-surface-2); }
+    .sc-line .sc-txt { flex: 1; user-select: text; -webkit-user-select: text; }
+    .sc-line .sc-spk { font-weight: 700; color: var(--c-primary); }
+    .sc-line.stage .sc-txt { color: var(--c-text-muted); font-style: italic; font-size: .88rem; }
+    .sc-line.scene { margin-top: var(--sp-sm); }
+    .sc-line.scene .sc-txt { color: #b45309; font-weight: 600; font-style: normal; }
+    .sc-line button { border: none; background: none; cursor: pointer; font-size: 1rem; padding: 2px 4px; opacity: .55; flex-shrink: 0; }
+    .sc-line button:hover { opacity: 1; }
+    .sc-line.playing { background: var(--c-primary-light); }
+    mark.sc-saved { background: #fde68a; padding: 0 1px; border-radius: 3px; }
+    .sc-nav { display: flex; justify-content: space-between; gap: var(--sp-sm); margin-top: var(--sp-md); }
+    .sc-float { position: fixed; z-index: 900; display: none; transform: translate(-50%, -110%); }
+    .sc-float.show { display: block; }
+    .sc-modal { position: fixed; inset: 0; z-index: 1000; display: none; background: rgba(15,23,42,.5); align-items: flex-end; justify-content: center; }
+    .sc-modal.open { display: flex; }
+    .sc-modal .panel { width: 100%; max-width: 520px; background: var(--c-surface); border-radius: var(--r-lg) var(--r-lg) 0 0; padding: var(--sp-lg) var(--sp-md) calc(var(--sp-lg) + env(safe-area-inset-bottom)); }
+    @media (min-width: 600px) { .sc-modal { align-items: center; } .sc-modal .panel { border-radius: var(--r-lg); } }
+    .sc-modal label { display: block; font-size: var(--fs-sm); color: var(--c-text-muted); margin: var(--sp-sm) 0 4px; }
+    .sc-modal input, .sc-modal textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--c-border); border-radius: var(--r-sm); font-size: .95rem; font-family: inherit; }
+    .sc-modal textarea { min-height: 60px; resize: vertical; }
+    .sc-modal .row { display: flex; gap: var(--sp-sm); margin-top: var(--sp-md); }
+    .sc-modal .row .btn { flex: 1; }
+    .sc-modal .ctx { font-size: var(--fs-xs); color: var(--c-text-light); margin-top: 4px; }
   </style>
 </head>
 <body>
@@ -645,6 +678,7 @@
   <nav class="page-nav">
     <button class="page-nav-btn active" data-page="words">📚 암기장</button>
     <button class="page-nav-btn"        data-page="roots">🌱 어근 사전</button>
+    <button class="page-nav-btn"        data-page="script">🎬 대본</button>
   </nav>
 
   <!-- ══ 페이지: 암기장 ══ -->
@@ -753,6 +787,37 @@
   <main class="word-list" id="wordList" aria-live="polite"></main>
 
   </div><!-- /page-words -->
+
+  <!-- ══ 페이지: 대본 공부 ══ -->
+  <div id="page-script" class="page hidden">
+    <header class="app-header">
+      <h1 class="app-title">프렌즈 <span>대본</span></h1>
+    </header>
+
+    <div class="sc-toolbar">
+      <select id="scSeason" aria-label="시즌"></select>
+      <select id="scEp" aria-label="에피소드"></select>
+      <button class="btn btn-ghost btn-sm" id="btnScUpload">⬆ 대본 PDF 불러오기</button>
+      <input type="file" id="scFile" accept=".pdf,application/pdf" multiple style="display:none">
+    </div>
+    <div class="sc-progress" id="scProgress"></div>
+
+    <div id="scEmpty" class="sc-empty">
+      아직 불러온 대본이 없어요.<br>
+      <b>⬆ 대본 PDF 불러오기</b>를 눌러 시즌 PDF 파일을 선택해 주세요. (여러 개 한 번에 가능)<br>
+      한 번 불러오면 휴대폰에서도 똑같이 볼 수 있어요.
+    </div>
+
+    <div id="scReader" style="display:none">
+      <h2 class="sc-title" id="scTitle"></h2>
+      <p class="sc-hint">표현을 손가락이나 마우스로 <b>드래그해서 선택</b>하면 ⭐ 저장 버튼이 나와요. 줄 끝의 ⭐는 대사 한 줄 전체를 저장해요. 🔊로 대사를 들을 수 있어요.</p>
+      <div class="sc-body" id="scBody"></div>
+      <div class="sc-nav">
+        <button class="btn btn-ghost btn-sm" id="btnScPrev">◀ 이전 에피소드</button>
+        <button class="btn btn-ghost btn-sm" id="btnScNext">다음 에피소드 ▶</button>
+      </div>
+    </div>
+  </div><!-- /page-script -->
 
   <!-- ══ 페이지: 어근 사전 ══ -->
   <div id="page-roots" class="page hidden">
@@ -2970,6 +3035,25 @@ roots = loadRootsLocal();
 seedEmbeddedRoots();
 deduplicateRoots();
 </script>
+<!-- 대본: 선택 저장 버튼 & 저장 창 -->
+<button class="btn btn-primary btn-sm sc-float" id="scFloat">⭐ 표현 저장</button>
+<div class="sc-modal" id="scModal" aria-hidden="true">
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="scModalTitle">
+    <h2 class="form-title" id="scModalTitle" style="margin:0">⭐ 프렌즈 표현 저장</h2>
+    <label for="scInExp">표현</label>
+    <input type="text" id="scInExp" maxlength="200">
+    <label for="scInMeaning">뜻 <span id="scMeaningMsg" style="color:var(--c-primary)"></span></label>
+    <input type="text" id="scInMeaning" maxlength="300" placeholder="자동으로 채워져요 (직접 써도 돼요)">
+    <label for="scInMemo">뉘앙스 · 메모</label>
+    <textarea id="scInMemo" maxlength="500"></textarea>
+    <div class="ctx" id="scCtx"></div>
+    <div class="row">
+      <button class="btn btn-ghost" id="btnScCancel">취소</button>
+      <button class="btn btn-ghost" id="btnScSpeak">🔊 듣기</button>
+      <button class="btn btn-primary" id="btnScSave">저장</button>
+    </div>
+  </div>
+</div>
 <!-- ══ 듣기 모드 ══ -->
 <div class="listen-overlay" id="listenOverlay" aria-hidden="true">
   <div class="listen-panel" role="dialog" aria-modal="true" aria-labelledby="listenTitle">
@@ -3328,6 +3412,344 @@ deduplicateRoots();
     if (map[v]) S.scope.value = map[v];
     openListen();
   }
+})();
+</script>
+<script>
+/* ════════════════════════════════════════════════════
+   대본 공부 — 프렌즈 대본 PDF를 불러와 읽으면서 표현 저장
+   대본은 사용자의 Supabase(friends_scripts 표)에만 저장됨
+═══════════════════════════════════════════════════ */
+(() => {
+  const $ = id => document.getElementById(id);
+  const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs';
+  const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
+  const LAST_KEY = 'wordbook_script_last';
+  const POS_KEY = 'wordbook_script_pos';
+
+  let episodes = null;      // [{id, season, ep, title, ord}]
+  let current = null;       // {id, title, lines:[]}
+  const bodyCache = new Map();
+  let tableOk = true;
+
+  /* ── Supabase ── */
+  async function scList() {
+    const res = await fetch(`${SB_URL}/rest/v1/friends_scripts?select=id,season,ep,title,ord&order=ord.asc`, { headers: SB_HDR });
+    if (!res.ok) { tableOk = false; return []; }
+    tableOk = true;
+    return res.json();
+  }
+  async function scGet(id) {
+    if (bodyCache.has(id)) return bodyCache.get(id);
+    const res = await fetch(`${SB_URL}/rest/v1/friends_scripts?id=eq.${encodeURIComponent(id)}&select=body`, { headers: SB_HDR });
+    if (!res.ok) throw new Error(await res.text());
+    const rows = await res.json();
+    const body = rows[0]?.body || '';
+    bodyCache.set(id, body);
+    return body;
+  }
+  async function scUpsert(rows) {
+    const res = await fetch(`${SB_URL}/rest/v1/friends_scripts`, {
+      method: 'POST',
+      headers: { ...SB_HDR, 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(rows),
+    });
+    if (!res.ok) throw new Error(await res.text());
+  }
+
+  /* ── PDF → 줄 목록 ── */
+  async function pdfLines(file, onPage) {
+    const pdfjs = await import(PDFJS);
+    pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+    const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    const out = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const tc = await (await pdf.getPage(p)).getTextContent();
+      const rows = [];
+      for (const it of tc.items) {
+        if (!it.str) continue;
+        const y = it.transform[5], x = it.transform[4];
+        let row = rows.find(r => Math.abs(r.y - y) < 2.5);
+        if (!row) { row = { y, items: [] }; rows.push(row); }
+        row.items.push({ x, s: it.str, w: it.width || 0 });
+      }
+      rows.sort((a, b) => b.y - a.y);
+      for (const r of rows) {
+        r.items.sort((a, b) => a.x - b.x);
+        let line = '', end = null;
+        for (const it of r.items) {
+          if (end !== null && it.x - end > 1.5 && !line.endsWith(' ') && !it.s.startsWith(' ')) line += ' ';
+          line += it.s; end = it.x + it.w;
+        }
+        line = line.replace(/\s+/g, ' ').trim();
+        if (!line || /^Season \d+$/i.test(line) || /^\d{1,3}$/.test(line)) continue;   // 머리말·쪽 번호
+        out.push(line);
+      }
+      onPage && onPage(p, pdf.numPages);
+    }
+    return out;
+  }
+
+  const HEADER = /^(\d{3,4})(?:-(\d{3,4}))?\.\s+((?:the\b|tow\b).*)$/i;
+  const NEW_LINE = /^([A-Z][A-Za-z0-9.'’ &-]{0,30}:|\[|\(|Written by|Transcribed by|Teleplay|Story by|Additional|Note:)/;
+  function epId(a, b) {
+    const n = parseInt(a, 10), s = Math.floor(n / 100), e = n % 100;
+    let id = `S${String(s).padStart(2, '0')}E${String(e).padStart(2, '0')}`;
+    if (b) id += '-' + String(parseInt(b, 10) % 100).padStart(2, '0');
+    return { id, season: s, num: n };
+  }
+  function splitEpisodes(lines) {
+    const eps = [];
+    let cur = null;
+    for (const raw of lines) {
+      const h = raw.match(HEADER);
+      if (h) {
+        const { id, season, num } = epId(h[1], h[2]);
+        cur = { id, season, ep: id.slice(3), title: h[3].trim(), num, lines: [] };
+        eps.push(cur);
+        continue;
+      }
+      if (!cur) continue;
+      const L = cur.lines;
+      if (!L.length || NEW_LINE.test(raw)) L.push(raw);
+      else L[L.length - 1] += ' ' + raw;        // 줄바꿈된 대사 이어 붙이기
+    }
+    // 원본 PDF의 번호 오타 보정: 같은 번호가 연달아 나오고 다음 번호가 비어 있으면 +1 (예: 시즌9의 908이 두 번)
+    for (let i = 1; i < eps.length; i++) {
+      const a = eps[i - 1], e = eps[i], nx = eps[i + 1];
+      if (e.num === a.num && nx && nx.num > e.num + 1) {
+        Object.assign(e, epId(String(e.num + 1)));
+        e.ep = e.id.slice(3);
+      }
+    }
+    // 그래도 같은 번호가 두 번 나오면(예: 확장판) 뒤에 v2를 붙임
+    const seen = {};
+    for (const e of eps) {
+      seen[e.id] = (seen[e.id] || 0) + 1;
+      e.ord = e.num * 10 + seen[e.id] - 1;
+      if (seen[e.id] > 1) { e.id += `v${seen[e.id]}`; e.title += ' (다른 버전)'; }
+    }
+    return eps;
+  }
+
+  async function importFiles(files) {
+    const prog = $('scProgress');
+    let total = 0;
+    try {
+      for (const f of files) {
+        prog.textContent = `📄 ${f.name} 읽는 중…`;
+        const lines = await pdfLines(f, (p, n) => { prog.textContent = `📄 ${f.name} 읽는 중… ${p}/${n}쪽`; });
+        const eps = splitEpisodes(lines);
+        if (!eps.length) { prog.textContent = `⚠ ${f.name}에서 에피소드를 찾지 못했어요.`; continue; }
+        prog.textContent = `💾 ${f.name}: 에피소드 ${eps.length}개 저장 중…`;
+        for (let i = 0; i < eps.length; i += 8) {
+          await scUpsert(eps.slice(i, i + 8).map(e => ({
+            id: e.id, season: e.season, ep: e.ep, title: e.title, ord: e.ord,
+            body: e.lines.join('\n'), updated_at: Date.now(),
+          })));
+        }
+        eps.forEach(e => bodyCache.set(e.id, e.lines.join('\n')));
+        total += eps.length;
+      }
+      prog.textContent = total ? `✅ 에피소드 ${total}개를 불러왔어요.` : prog.textContent;
+    } catch (e) {
+      console.error(e);
+      prog.textContent = '⚠ 불러오기 실패: ' + (tableOk ? e.message : 'Supabase에 대본 표가 없어요. supabase/friends_scripts.sql을 먼저 실행해 주세요.');
+    }
+    await refreshList(true);
+  }
+
+  /* ── 목록 · 선택 ── */
+  async function refreshList(force) {
+    if (episodes && !force) return;
+    episodes = await scList();
+    const empty = $('scEmpty');
+    if (!tableOk) {
+      empty.innerHTML = '대본을 저장할 표가 Supabase에 아직 없어요.<br><b>supabase/friends_scripts.sql</b> 내용을 SQL Editor에서 한 번 실행해 주세요.';
+    }
+    const has = episodes.length > 0;
+    empty.style.display = has ? 'none' : '';
+    $('scReader').style.display = has ? '' : 'none';
+    if (!has) return;
+    const seasons = [...new Set(episodes.map(e => e.season))];
+    $('scSeason').innerHTML = seasons.map(s => `<option value="${s}">시즌 ${s}</option>`).join('');
+    const last = localStorage.getItem(LAST_KEY);
+    const start = episodes.find(e => e.id === last) || episodes[0];
+    $('scSeason').value = start.season;
+    fillEpisodes(start.season, start.id);
+    openEpisode(start.id);
+  }
+  function fillEpisodes(season, selectId) {
+    const list = episodes.filter(e => e.season == season);
+    $('scEp').innerHTML = list.map(e => `<option value="${e.id}">${e.ep} · ${esc(e.title)}</option>`).join('');
+    if (selectId) $('scEp').value = selectId;
+  }
+
+  async function openEpisode(id) {
+    const meta = episodes.find(e => e.id === id);
+    if (!meta) return;
+    localStorage.setItem(LAST_KEY, id);
+    $('scSeason').value = meta.season;
+    if ($('scEp').value !== id) fillEpisodes(meta.season, id);
+    $('scTitle').textContent = `${meta.id} · ${meta.title}`;
+    $('scBody').innerHTML = '<p class="sc-hint">불러오는 중…</p>';
+    const body = await scGet(id);
+    current = { id, title: meta.title, lines: body.split('\n') };
+    renderScript();
+    const pos = JSON.parse(localStorage.getItem(POS_KEY) || '{}')[id];
+    if (pos) setTimeout(() => window.scrollTo(0, pos), 50);
+    else $('page-script').scrollIntoView();
+  }
+
+  /* ── 대본 그리기 ── */
+  function savedFor(id) {
+    return words.filter(w => isFriends(w) && (w.source || '').startsWith(id) && w.word.trim().length > 1)
+                .map(w => w.word.trim()).sort((a, b) => b.length - a.length);
+  }
+  function highlight(text, saved) {
+    let html = esc(text);
+    for (const s of saved) {
+      const re = new RegExp(esc(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+      html = html.replace(re, m => `<mark class="sc-saved">${m}</mark>`);
+    }
+    return html;
+  }
+  function parseLine(line) {
+    const m = line.match(/^([A-Z][A-Za-z0-9.'’ &-]{0,30}):\s*(.*)$/);
+    if (m && !/\bby$|^(note|story|teleplay)$/i.test(m[1].trim())) return { speaker: m[1], text: m[2] };
+    return { speaker: '', text: line };
+  }
+  function renderScript() {
+    const saved = savedFor(current.id);
+    $('scBody').innerHTML = current.lines.map((line, i) => {
+      const { speaker, text } = parseLine(line);
+      const cls = line.startsWith('[') ? 'scene stage' : (line.startsWith('(') ? 'stage' : '');
+      const btns = speaker ? `<button class="sc-say" data-i="${i}" title="듣기" aria-label="듣기">🔊</button><button class="sc-star" data-i="${i}" title="이 줄 저장" aria-label="이 줄 저장">⭐</button>` : '';
+      return `<div class="sc-line ${cls}" data-i="${i}"><div class="sc-txt">${speaker ? `<span class="sc-spk">${esc(speaker)}:</span> ` : ''}${highlight(text, saved)}</div>${btns}</div>`;
+    }).join('');
+  }
+
+  /* ── 소리 ── */
+  function speakEn(text, el) {
+    if (!('speechSynthesis' in window)) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text.replace(/\([^)]*\)/g, ' ').trim());
+    u.lang = 'en-US'; u.rate = 0.9;
+    const v = speechSynthesis.getVoices().filter(v => /^en[-_]US/i.test(v.lang));
+    if (v.length) u.voice = v.find(x => /google|samantha|natural|enhanced/i.test(x.name)) || v[0];
+    document.querySelectorAll('.sc-line.playing').forEach(x => x.classList.remove('playing'));
+    if (el) { el.classList.add('playing'); u.onend = () => el.classList.remove('playing'); }
+    speechSynthesis.speak(u);
+  }
+
+  /* ── 저장 창 ── */
+  let draft = null;
+  function openSave(exp, lineIdx) {
+    const { speaker, text } = parseLine(current.lines[lineIdx] || '');
+    draft = { line: text, speaker };
+    $('scInExp').value = exp;
+    $('scInMeaning').value = '';
+    $('scInMemo').value = '';
+    $('scCtx').textContent = `${current.id}${speaker ? ' · ' + speaker : ''} — “${text.slice(0, 160)}”`;
+    $('scModal').classList.add('open');
+    $('scModal').setAttribute('aria-hidden', 'false');
+    autoMeaning(exp, text, speaker);
+  }
+  function closeSave() { $('scModal').classList.remove('open'); $('scModal').setAttribute('aria-hidden', 'true'); draft = null; }
+  async function autoMeaning(exp, line, speaker) {
+    const msg = $('scMeaningMsg');
+    msg.textContent = '(뜻 찾는 중…)';
+    try {
+      const r = await callClaude(
+        `미드 프렌즈 ${current.id}의 대사입니다.\n대사(${speaker || '?'}): "${line}"\n표현: "${exp}"\n` +
+        `이 장면에서 이 표현의 뜻을 한국어로 짧고 자연스럽게, 그리고 원어민 뉘앙스나 쓰임을 한국어 한두 문장으로 알려 주세요. ` +
+        `JSON으로만 답하세요: {"meaning": "...", "nuance": "..."}`, 300);
+      if (draft && $('scInExp').value === exp) {
+        if (!$('scInMeaning').value) $('scInMeaning').value = r.meaning || '';
+        if (!$('scInMemo').value) $('scInMemo').value = r.nuance || '';
+      }
+      msg.textContent = '';
+    } catch (e) { msg.textContent = '(자동으로 못 찾았어요. 직접 써 주세요)'; }
+  }
+  function saveDraft() {
+    const exp = $('scInExp').value.trim(), meaning = $('scInMeaning').value.trim();
+    if (!exp || !meaning) { $('scMeaningMsg').textContent = '(표현과 뜻을 채워 주세요)'; return; }
+    if (!srsSupported) { alert('Supabase에 복습용 칸이 없어서 저장할 수 없어요. supabase/friends_srs.sql을 먼저 실행해 주세요.'); return; }
+    const memo = $('scInMemo').value.trim();
+    const w = {
+      id: crypto.randomUUID(), word: exp, meaning,
+      example: memo + (draft?.line ? `${memo ? '\n' : ''}“${draft.line}”` : ''),
+      done: false, etymology: null, createdAt: Date.now(), updatedAt: Date.now(),
+      category: 'friends', source: `${current.id}${draft?.speaker ? ' ' + draft.speaker : ''}`,
+    };
+    srsStart(w);
+    words.unshift(w);
+    sbInsert(w);
+    closeSave();
+    render(); updateStatus();
+    renderScript();
+    $('scProgress').textContent = `⭐ 저장했어요: ${exp} (내일 복습에 나와요)`;
+  }
+
+  /* ── 선택해서 저장 ── */
+  const float = $('scFloat');
+  let selInfo = null;
+  function checkSelection() {
+    const sel = window.getSelection();
+    const text = sel && sel.toString().replace(/\s+/g, ' ').trim();
+    if (!text || text.length > 200 || !sel.rangeCount) { float.classList.remove('show'); selInfo = null; return; }
+    const node = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+    const lineEl = node && node.closest('#scBody .sc-line');
+    if (!lineEl) { float.classList.remove('show'); selInfo = null; return; }
+    const exp = text.replace(/^[A-Z][A-Za-z0-9.'’ &-]{0,30}:\s*/, '');
+    selInfo = { exp, i: +lineEl.dataset.i };
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    float.style.left = `${Math.min(Math.max(rect.left + rect.width / 2, 70), window.innerWidth - 70)}px`;
+    float.style.top = `${Math.max(rect.top, 50)}px`;
+    float.classList.add('show');
+  }
+  document.addEventListener('selectionchange', () => { clearTimeout(checkSelection.t); checkSelection.t = setTimeout(checkSelection, 250); });
+  float.addEventListener('mousedown', e => e.preventDefault());
+  float.addEventListener('click', () => {
+    if (!selInfo) return;
+    float.classList.remove('show');
+    openSave(selInfo.exp, selInfo.i);
+    window.getSelection().removeAllRanges();
+  });
+
+  /* ── 이벤트 ── */
+  $('btnScUpload').addEventListener('click', () => $('scFile').click());
+  $('scFile').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) importFiles(f); });
+  $('scSeason').addEventListener('change', e => { fillEpisodes(e.target.value); openEpisode($('scEp').value); });
+  $('scEp').addEventListener('change', e => openEpisode(e.target.value));
+  const step = d => {
+    if (!current) return;
+    const i = episodes.findIndex(e => e.id === current.id) + d;
+    if (episodes[i]) openEpisode(episodes[i].id);
+  };
+  $('btnScPrev').addEventListener('click', () => step(-1));
+  $('btnScNext').addEventListener('click', () => step(1));
+  $('scBody').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const i = +b.dataset.i, { text } = parseLine(current.lines[i]);
+    if (b.classList.contains('sc-say')) speakEn(text, b.closest('.sc-line'));
+    if (b.classList.contains('sc-star')) openSave(text.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim(), i);
+  });
+  $('btnScCancel').addEventListener('click', closeSave);
+  $('btnScSave').addEventListener('click', saveDraft);
+  $('btnScSpeak').addEventListener('click', () => speakEn($('scInExp').value));
+  $('scModal').addEventListener('click', e => { if (e.target === $('scModal')) closeSave(); });
+  let posT;
+  window.addEventListener('scroll', () => {
+    if (!current || $('page-script').classList.contains('hidden')) return;
+    clearTimeout(posT);
+    posT = setTimeout(() => {
+      const all = JSON.parse(localStorage.getItem(POS_KEY) || '{}');
+      all[current.id] = Math.round(window.scrollY);
+      localStorage.setItem(POS_KEY, JSON.stringify(all));
+    }, 400);
+  });
+  document.querySelector('.page-nav-btn[data-page="script"]').addEventListener('click', () => refreshList());
+  if (new URLSearchParams(location.search).has('script')) document.querySelector('.page-nav-btn[data-page="script"]').click();
 })();
 </script>
 </body>
