@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#4f46e5">
+  <link rel="apple-touch-icon" href="/icon-192.png">
   <title>단어 암기장</title>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
@@ -3127,6 +3130,7 @@ deduplicateRoots();
       <label class="full">들을 단어
         <select id="lsScope">
           <option value="review">📅 복습할 것</option>
+          <option value="daily">📖 이어서 듣기 (지난번 다음 단어부터)</option>
           <option value="friends_undone">🎬 프렌즈 · 외우지 않은 표현</option>
           <option value="undone">외우지 않은 단어</option>
           <option value="toeic_undone">토익 · 외우지 않은 단어</option>
@@ -3220,6 +3224,7 @@ deduplicateRoots();
   let playing = false;
   let runToken = 0;      // 정지/이동 시 이전 콜백 무효화
   let wakeLock = null;
+  let speechStarted = false, speechBlocked = false;   // 자동 재생이 막혔는지 확인용
 
   /* ── 설정 저장/불러오기 ── */
   function loadSettings() {
@@ -3268,8 +3273,9 @@ deduplicateRoots();
       const finish = () => { if (!done) { done = true; clearTimeout(guard); resolve(); } };
       // 일부 브라우저에서 onend가 오지 않는 경우를 대비한 안전장치
       const guard = setTimeout(finish, 4000 + text.length * 180 / u.rate);
+      u.onstart = () => { speechStarted = true; };
       u.onend = finish;
-      u.onerror = finish;
+      u.onerror = e => { if (e && e.error === 'not-allowed') speechBlocked = true; finish(); };
       synth.speak(u);
     });
   }
@@ -3284,7 +3290,19 @@ deduplicateRoots();
     filter = f; searchQuery = q;
     return list;
   }
+  /* 이어서 듣기: 단어를 추가한 순서대로, 지난번에 들은 다음 단어부터 */
+  const DAILY_KEY = 'wordbook_daily_last';
+  function dailyQueue() {
+    const all = words.slice().sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    if (!all.length) return [];
+    const last = all.findIndex(w => w.id === localStorage.getItem(DAILY_KEY));
+    const start = last >= 0 ? (last + 1) % all.length : 0;      // 끝까지 들었으면 처음부터 다시
+    const ordered = all.slice(start).concat(all.slice(0, start));
+    const n = parseInt(S.count.value, 10);
+    return n > 0 ? ordered.slice(0, n) : ordered;
+  }
   function buildQueue() {
+    if (S.scope.value === 'daily') return dailyQueue();
     let list;
     switch (S.scope.value) {
       case 'view':         list = getFiltered(); break;
@@ -3365,6 +3383,7 @@ deduplicateRoots();
       if (c.quiz) { await wait(2000, token); if (token === runToken) show(w, true); }
       if (c.meaning) { await wait(500, token); await speak(w.meaning, 'ko-KR', token); }
       if (c.memo && w.example) { await wait(400, token); await speak(w.example, hasHangul(w.example) ? 'ko-KR' : 'en-US', token); }
+      if (S.scope.value === 'daily' && token === runToken) localStorage.setItem(DAILY_KEY, w.id);   // 다 들은 단어 기억
       await wait(c.gap, token);
       if (token !== runToken) return;
       idx++;
@@ -3451,7 +3470,7 @@ deduplicateRoots();
   if (lp.has('listen')) {
     // ?listen=review, ?listen=friends 처럼 범위를 바로 지정할 수 있음
     const v = lp.get('listen');
-    const map = { review: 'review', friends: 'friends_undone', toeic: 'toeic_undone', all: 'all', undone: 'undone' };
+    const map = { daily: 'daily', review: 'review', friends: 'friends_undone', toeic: 'toeic_undone', all: 'all', undone: 'undone' };
     if (map[v]) S.scope.value = map[v];
     openListen();
     // ?autoplay: 열리자마자 재생 시도. 오늘 복습할 게 없으면 저장한 프렌즈 표현 → 안 외운 단어 순으로 대신 들려줌
@@ -3459,16 +3478,16 @@ deduplicateRoots();
       const t0 = Date.now();
       const tryStart = () => {
         if (!words.length && Date.now() - t0 < 5000) return setTimeout(tryStart, 300);
+        // 복습할 게 있으면 복습, 없으면 단어장을 처음부터(다음 날은 이어서) 단어 + 한국어 뜻으로
+        S.scope.value = 'review';
         queue = buildQueue();
-        for (const fb of ['friends_undone', 'undone']) {
-          if (queue.length) break;
-          S.scope.value = fb; queue = buildQueue();
-        }
+        if (!queue.length) { S.scope.value = 'daily'; queue = buildQueue(); }
+        S.meaning.checked = true;
         idx = 0;
         play();
         // 휴대폰이 자동 재생을 막으면 크게 안내
         setTimeout(() => {
-          if (playing && synth && !synth.speaking && !synth.pending) {
+          if (playing && (speechBlocked || !speechStarted)) {
             stop();
             elWord.textContent = '▶ 를 눌러 시작하세요';
             elMeaning.textContent = '휴대폰이 자동 재생을 막아서 한 번만 눌러 주셔야 해요';
@@ -3957,6 +3976,10 @@ deduplicateRoots();
   document.querySelector('.page-nav-btn[data-page="script"]').addEventListener('click', () => refreshList());
   if (new URLSearchParams(location.search).has('script')) document.querySelector('.page-nav-btn[data-page="script"]').click();
 })();
+</script>
+<script>
+/* 앱 설치(PWA)용 서비스 워커 등록 */
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 </script>
 </body>
 </html>
