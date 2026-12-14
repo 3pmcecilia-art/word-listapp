@@ -1618,7 +1618,6 @@ const LOOKUP_MODELS = [
   'deepseek/deepseek-v4-flash',
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
   'google/gemma-4-26b-a4b-it:free',
-  'qwen/qwen3-next-80b-a3b-instruct:free',
 ];
 let lookupBusy = false;
 let lookupData = null;
@@ -3842,7 +3841,7 @@ deduplicateRoots();
     const box = document.createElement('div');
     box.className = 'sc-ko';
     txt.appendChild(box);
-    if (koCache[key]) { box.textContent = koCache[key]; keepVisible(box); return; }
+    if (koCache[key] && !koCache[key].endsWith(' ·G')) { box.textContent = koCache[key]; keepVisible(box); return; }
     box.classList.add('loading'); box.textContent = '번역 중…';
     keepVisible(box);
     const ctx = current.lines.slice(Math.max(0, i - 3), i).join('\n');
