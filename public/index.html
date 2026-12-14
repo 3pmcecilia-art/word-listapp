@@ -672,19 +672,28 @@
     .sc-line.playing { background: var(--c-primary-light); }
     mark.sc-saved { background: #fde68a; padding: 0 1px; border-radius: 3px; }
     .sc-nav { display: flex; justify-content: space-between; gap: var(--sp-sm); margin-top: var(--sp-md); }
+    /* 대본 플레이어: 멈춰 있을 땐 오른쪽 아래 작은 버튼, 재생 중엔 얇은 한 줄 */
     .sc-player {
-      position: sticky; bottom: 0; z-index: 50; margin-top: var(--sp-md);
-      background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--r-lg);
-      padding: var(--sp-sm) var(--sp-md) calc(var(--sp-sm) + env(safe-area-inset-bottom));
-      box-shadow: 0 -4px 16px rgba(0,0,0,.08);
+      position: fixed; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 50;
+      display: flex; align-items: center; gap: 6px;
+      background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--r-full);
+      padding: 4px; box-shadow: 0 4px 16px rgba(0,0,0,.15);
+      max-width: calc(100vw - 24px);
     }
-    .sc-player .ctl { display: flex; align-items: center; justify-content: center; gap: var(--sp-md); }
-    .sc-player .ctl button { width: 44px; height: 44px; border-radius: var(--r-full); border: 1px solid var(--c-border); background: var(--c-surface); font-size: 1.1rem; cursor: pointer; }
-    .sc-player .ctl button.main { width: 56px; height: 56px; background: var(--c-primary); color: #fff; border: none; font-size: 1.5rem; }
-    .sc-player .now { text-align: center; font-size: var(--fs-xs); color: var(--c-text-muted); margin-bottom: 4px; min-height: 1.2em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .sc-player .opts { display: flex; flex-wrap: wrap; gap: 4px var(--sp-md); justify-content: center; margin-top: 6px; font-size: var(--fs-xs); color: var(--c-text-muted); }
-    .sc-player .opts label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
-    .sc-player select { padding: 2px 4px; border: 1px solid var(--c-border); border-radius: var(--r-sm); font-size: var(--fs-xs); background: var(--c-surface); }
+    .sc-player button { flex-shrink: 0; width: 36px; height: 36px; border-radius: var(--r-full); border: none; background: transparent; font-size: .95rem; cursor: pointer; padding: 0; }
+    .sc-player button.main { width: 40px; height: 40px; background: var(--c-primary); color: #fff; font-size: 1.05rem; }
+    .sc-player .now { flex: 1; min-width: 0; font-size: var(--fs-xs); color: var(--c-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sc-player.idle #btnScBack, .sc-player.idle #btnScFwd, .sc-player.idle .now { display: none; }
+    .sc-player:not(.idle) { left: 12px; }
+    .sc-opts {
+      position: fixed; right: 12px; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 50; display: none;
+      flex-direction: column; gap: 8px; background: var(--c-surface); border: 1px solid var(--c-border);
+      border-radius: var(--r-md); padding: 10px 12px; box-shadow: 0 4px 16px rgba(0,0,0,.15); font-size: var(--fs-sm); color: var(--c-text);
+    }
+    .sc-opts.open { display: flex; }
+    .sc-opts label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .sc-opts select { padding: 2px 4px; border: 1px solid var(--c-border); border-radius: var(--r-sm); font-size: var(--fs-sm); background: var(--c-surface); }
+    #page-script { padding-bottom: 70px; }
     .sc-float { position: fixed; z-index: 900; display: none; transform: translate(-50%, -110%); }
     .sc-float.show { display: block; }
     .sc-modal { position: fixed; inset: 0; z-index: 1000; display: none; background: rgba(15,23,42,.5); align-items: flex-end; justify-content: center; }
@@ -840,25 +849,24 @@
 
     <div id="scReader" style="display:none">
       <h2 class="sc-title" id="scTitle"></h2>
-      <p class="sc-hint">아래 <b>▶</b>를 누르면 에피소드를 처음부터 끝까지 이어서 들려줘요. 🔊를 누르면 그 대사부터 이어서 들어요. 표현을 <b>드래그해서 선택</b>하고 ⭐를 누르면 바로 저장돼요(뜻은 자동으로 채워져요). 줄 끝의 ⭐는 대사 한 줄을 저장해요.</p>
+      <p class="sc-hint">오른쪽 아래 <b>▶</b>를 누르면 에피소드를 처음부터 끝까지 이어서 들려줘요. 🔊를 누르면 그 대사부터 이어서 들어요. 표현을 <b>드래그해서 선택</b>하고 ⭐를 누르면 바로 저장돼요(뜻은 자동으로 채워져요). 줄 끝의 ⭐는 대사 한 줄을 저장해요.</p>
       <div class="sc-body" id="scBody"></div>
       <div class="sc-nav">
         <button class="btn btn-ghost btn-sm" id="btnScPrev">◀ 이전 에피소드</button>
         <button class="btn btn-ghost btn-sm" id="btnScNext">다음 에피소드 ▶</button>
       </div>
-      <div class="sc-player" id="scPlayer">
-        <div class="now" id="scNow">▶ 를 누르면 에피소드 대본을 처음부터 이어서 들려줘요</div>
-        <div class="ctl">
-          <button id="btnScBack" aria-label="이전 대사">⏮</button>
-          <button class="main" id="btnScPlay" aria-label="재생">▶</button>
-          <button id="btnScFwd" aria-label="다음 대사">⏭</button>
-        </div>
-        <div class="opts">
-          <label>속도 <select id="scRate"><option value="0.75">느리게</option><option value="0.9" selected>조금 느리게</option><option value="1">보통</option><option value="1.1">조금 빠르게</option></select></label>
-          <label><input type="checkbox" id="scStage"> 장면 설명도 읽기</label>
-          <label><input type="checkbox" id="scAutoNext" checked> 다음 화 이어서</label>
-          <label><input type="checkbox" id="scFollow" checked> 읽는 줄 따라가기</label>
-        </div>
+      <div class="sc-opts" id="scOpts">
+        <label>속도 <select id="scRate"><option value="0.75">느리게</option><option value="0.9" selected>조금 느리게</option><option value="1">보통</option><option value="1.1">조금 빠르게</option></select></label>
+        <label><input type="checkbox" id="scStage"> 장면 설명도 읽기</label>
+        <label><input type="checkbox" id="scAutoNext" checked> 다음 화 이어서</label>
+        <label><input type="checkbox" id="scFollow" checked> 읽는 줄 따라가기</label>
+      </div>
+      <div class="sc-player idle" id="scPlayer">
+        <button id="btnScBack" aria-label="이전 대사">⏮</button>
+        <button class="main" id="btnScPlay" aria-label="에피소드 이어 듣기" title="에피소드 이어 듣기">▶</button>
+        <button id="btnScFwd" aria-label="다음 대사">⏭</button>
+        <div class="now" id="scNow"></div>
+        <button id="btnScOpts" aria-label="듣기 설정" title="듣기 설정">⚙</button>
       </div>
     </div>
   </div><!-- /page-script -->
@@ -3825,13 +3833,15 @@ deduplicateRoots();
     if (!('speechSynthesis' in window) || !current) return;
     speechSynthesis.cancel();
     playing = true; $('btnScPlay').textContent = '⏸'; $('btnScPlay').setAttribute('aria-label', '일시정지');
+    $('scPlayer').classList.remove('idle');
     keepAwake(true);
     runFrom(i);
   }
   function stopPlay() {
     playing = false; playToken++;
     if ('speechSynthesis' in window) speechSynthesis.cancel();
-    $('btnScPlay').textContent = '▶'; $('btnScPlay').setAttribute('aria-label', '재생');
+    $('btnScPlay').textContent = '▶'; $('btnScPlay').setAttribute('aria-label', '에피소드 이어 듣기');
+    $('scPlayer').classList.add('idle');
     keepAwake(false);
   }
   function skip(d) {
@@ -3858,6 +3868,8 @@ deduplicateRoots();
     ['scRate', 'scStage', 'scAutoNext', 'scFollow'].forEach(k => $(k).addEventListener('change', save));
   })();
   $('btnScPlay').addEventListener('click', () => (playing ? stopPlay() : startPlay()));
+  $('btnScOpts').addEventListener('click', () => $('scOpts').classList.toggle('open'));
+  document.addEventListener('click', e => { if (!e.target.closest('#scOpts, #btnScOpts')) $('scOpts').classList.remove('open'); });
   $('btnScBack').addEventListener('click', () => skip(-1));
   $('btnScFwd').addEventListener('click', () => skip(1));
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && playing) keepAwake(true); });
