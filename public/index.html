@@ -372,6 +372,31 @@
       border-radius: var(--r-full); padding: 1px 8px; flex-shrink: 0;
     }
 
+    /* ── 프렌즈 표현 · 간격 반복 복습 ───────────────────────── */
+    .badge-friends {
+      font-size: var(--fs-xs); font-weight: var(--fw-semibold);
+      background: #fef3c7; color: #b45309; border: 1px solid #fde68a;
+      border-radius: var(--r-full); padding: 1px 8px; flex-shrink: 0;
+    }
+    .badge-due {
+      font-size: var(--fs-xs); font-weight: var(--fw-semibold);
+      background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca;
+      border-radius: var(--r-full); padding: 1px 8px; flex-shrink: 0;
+    }
+    .review-bar {
+      display: flex; align-items: center; gap: var(--sp-sm); flex-wrap: wrap;
+      margin-top: var(--sp-sm); padding: var(--sp-sm); border-radius: var(--r-md);
+      background: #fff7ed; border: 1px solid #fed7aa; font-size: var(--fs-sm);
+    }
+    .review-bar .review-q { flex: 1; color: #9a3412; }
+    .friends-row { display: none; margin-top: var(--sp-sm); }
+    .friends-row.show { display: block; }
+    .srs-warn { display: none; font-size: var(--fs-xs); color: var(--c-danger); margin-top: 4px; }
+    .srs-warn.show { display: block; }
+    .listen-review-btns { display: none; gap: var(--sp-sm); margin-bottom: var(--sp-md); }
+    .listen-review-btns.show { display: flex; }
+    .listen-review-btns .btn { flex: 1; }
+
     /* ── 어근 사전 ────────────────────────────────────────── */
     .roots-page-header {
       display: flex; align-items: center; justify-content: space-between;
@@ -680,7 +705,17 @@
         <input type="checkbox" id="chkToeic" style="width:15px;height:15px;accent-color:var(--c-primary);cursor:pointer">
         토익 단어
       </label>
+      <label style="display:flex;align-items:center;gap:6px;font-size:var(--fs-sm);color:var(--c-text-muted);cursor:pointer;user-select:none">
+        <input type="checkbox" id="chkFriends" style="width:15px;height:15px;accent-color:var(--c-warning);cursor:pointer">
+        🎬 프렌즈 표현
+      </label>
       <button class="btn btn-primary" id="btnAdd">+ 단어 추가</button>
+    </div>
+    <div class="friends-row form-group" id="friendsRow">
+      <label for="inSource">장면<span class="opt">(선택)</span></label>
+      <input type="text" id="inSource" placeholder="예: S01E03 챈들러" maxlength="100" autocomplete="off">
+      <p class="info-msg" style="display:block">저장하면 내일부터 1·3·7·14·30·60일 간격으로 「오늘 복습」에 나와요.</p>
+      <p class="srs-warn" id="srsWarn">Supabase에 복습용 칸이 아직 없어서 프렌즈 표현을 저장할 수 없어요. supabase/friends_srs.sql 안내를 따라 먼저 설정해 주세요.</p>
     </div>
   </section>
 
@@ -691,6 +726,8 @@
       <button class="tab-btn"        data-filter="undone" role="tab" aria-selected="false">미완료</button>
       <button class="tab-btn"        data-filter="done"   role="tab" aria-selected="false">완료</button>
       <button class="tab-btn"        data-filter="toeic"  role="tab" aria-selected="false">토익</button>
+      <button class="tab-btn"        data-filter="friends" role="tab" aria-selected="false">🎬 프렌즈</button>
+      <button class="tab-btn"        data-filter="review" role="tab" aria-selected="false" id="tabReview">📅 오늘 복습</button>
     </div>
     <button class="btn btn-primary btn-sm" id="btnListenOpen" style="flex-shrink:0">🎧 듣기</button>
     <button class="btn btn-ghost btn-sm" id="btnJumpWordBookmark" style="display:none;flex-shrink:0">📍 이동</button>
@@ -834,7 +871,20 @@ function toRow(w) {
     example: w.example || '', done: w.done,
     etymology: w.etymology || null,
     created_at: w.createdAt, updated_at: w.updatedAt,
+    ...(srsSupported ? srsFields(w) : {}),
   };
+}
+/* 프렌즈 표현 · 복습 칸 (Supabase에 칸이 있을 때만 보냄) */
+let srsSupported = false;
+function srsFields(w) {
+  return { category: w.category || null, source: w.source || null,
+           srs_stage: w.srsStage ?? null, next_review: w.nextReview ?? null };
+}
+async function sbCheckSrs() {
+  try {
+    const res = await fetch(`${SB_URL}/rest/v1/word_results?select=category,source,srs_stage,next_review&limit=1`, { headers: SB_HDR });
+    srsSupported = res.ok;
+  } catch(e) { srsSupported = false; }
 }
 function fromRow(r) {
   return {
@@ -842,6 +892,8 @@ function fromRow(r) {
     example: r.example || '', done: r.done,
     etymology: r.etymology || null,
     createdAt: r.created_at, updatedAt: r.updated_at,
+    category: r.category || null, source: r.source || '',
+    srsStage: r.srs_stage ?? null, nextReview: r.next_review ?? null,
   };
 }
 
@@ -867,7 +919,8 @@ async function sbUpdate(w) {
       method: 'PATCH',
       headers: { ...SB_HDR, 'Prefer': 'return=minimal' },
       body: JSON.stringify({ word: w.word, meaning: w.meaning, example: w.example || '',
-        done: w.done, etymology: w.etymology || null, updated_at: w.updatedAt }),
+        done: w.done, etymology: w.etymology || null, updated_at: w.updatedAt,
+        ...(srsSupported ? srsFields(w) : {}) }),
     });
   } catch(e) { console.error('sbUpdate 실패', e); }
 }
@@ -975,6 +1028,24 @@ function saveToeicIds() {
 }
 function isToeic(w) { return toeicIds.has(w.id); }
 
+/* ── 간격 반복 복습 ── */
+const SRS_DAYS = [1, 3, 7, 14, 30, 60];   // 단계별 다음 복습까지의 일수
+const DAY_MS = 86400000;
+function startOfToday() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
+function isFriends(w) { return w.category === 'friends'; }
+function isDue(w) { return w.nextReview != null && w.nextReview < startOfToday() + DAY_MS; }
+function scheduleFrom(stage) { return startOfToday() + SRS_DAYS[stage] * DAY_MS; }
+function srsStart(w) { w.srsStage = 0; w.nextReview = scheduleFrom(0); }
+function srsGood(w) {
+  const next = (w.srsStage ?? 0) + 1;
+  if (next >= SRS_DAYS.length) { w.srsStage = SRS_DAYS.length; w.nextReview = null; w.done = true; }
+  else { w.srsStage = next; w.nextReview = scheduleFrom(next); }
+  w.updatedAt = Date.now(); sbUpdate(w);
+}
+function srsAgain(w) { srsStart(w); w.done = false; w.updatedAt = Date.now(); sbUpdate(w); }
+function srsStop(w) { w.srsStage = null; w.nextReview = null; w.updatedAt = Date.now(); sbUpdate(w); }
+function fmtShort(ts) { const d = new Date(ts); return `${d.getMonth() + 1}/${d.getDate()}`; }
+
 function saveWordManualOrder(ids) {
   wordManualOrder = ids;
   localStorage.setItem(WORD_ORDER_KEY, JSON.stringify(ids));
@@ -1036,6 +1107,8 @@ function updateStatus() {
   statusPct.textContent    = `${pct}%`;
   progressFill.style.width = `${pct}%`;
   congrats.classList.toggle('show', total > 0 && done === total);
+  const tabReview = document.getElementById('tabReview');
+  if (tabReview) { const n = words.filter(isDue).length; tabReview.textContent = n ? `📅 오늘 복습 ${n}` : '📅 오늘 복습'; }
 }
 
 /* ════════════════════════════════════════════════════
@@ -1061,6 +1134,8 @@ function getFiltered() {
   if (filter === 'done')   list = list.filter(w => w.done);
   if (filter === 'undone') list = list.filter(w => !w.done);
   if (filter === 'toeic')  list = list.filter(w => isToeic(w));
+  if (filter === 'friends') list = list.filter(w => isFriends(w));
+  if (filter === 'review')  list = list.filter(w => isDue(w));
 
   /* 검색 */
   const q = searchQuery.trim().toLowerCase();
@@ -1105,7 +1180,7 @@ function cardHTML(w) {
           <input type="checkbox" class="chk" ${w.done ? 'checked' : ''} aria-label="암기 완료">
         </div>
         <div class="card-cols">
-          <div class="card-word">${esc(w.word)}${isToeic(w) ? ' <span class="badge-toeic">토익</span>' : ''}</div>
+          <div class="card-word">${esc(w.word)}${isToeic(w) ? ' <span class="badge-toeic">토익</span>' : ''}${isFriends(w) ? ` <span class="badge-friends">🎬 ${esc(w.source || '프렌즈')}</span>` : ''}${isDue(w) ? ' <span class="badge-due">복습</span>' : ''}</div>
           <div class="card-meaning">${esc(w.meaning)}</div>
         </div>
         <button class="btn-icon btn-etym${w.etymology ? ' cached' : ''}" title="어원 분석" aria-label="어원 분석">어원</button>
@@ -1115,17 +1190,26 @@ function cardHTML(w) {
         <div class="card-meta">
           <span>추가 ${fmtDate(w.createdAt)}</span>
           ${updatedHtml}
+          ${w.nextReview != null && !isDue(w) ? `<span>다음 복습 ${fmtShort(w.nextReview)}</span>` : ''}
         </div>
         <div class="card-actions">
+          ${srsSupported ? `<button class="btn-icon btn-srs" title="${w.nextReview != null ? '복습 목록에서 빼기' : '복습 목록에 추가'}" aria-label="복습 목록">${w.nextReview != null ? '📅' : '➕'}</button>` : ''}
           <button class="btn-icon btn-bookmark${w.id === wordBookmarkId ? ' active' : ''}" title="북마크" aria-label="북마크">🔖</button>
           <button class="btn-icon btn-edit" title="편집" aria-label="편집">✏️</button>
           <button class="btn-icon del btn-del" title="삭제" aria-label="삭제">🗑️</button>
         </div>
       </div>
+      ${isDue(w) ? `<div class="review-bar"><span class="review-q">기억나요?</span>
+        <button class="btn btn-sm btn-primary btn-srs-good">✔ 기억남</button>
+        <button class="btn btn-sm btn-ghost btn-srs-again">↺ 헷갈림</button></div>` : ''}
       <div class="etymology-panel hidden"></div>
     </div>
 
-    <div class="card-edit">
+    <div class="card-edit">${isFriends(w) ? `
+      <div class="edit-group">
+        <label class="edit-label">장면</label>
+        <input type="text" class="edit-source" value="${esc(w.source || '')}" maxlength="100">
+      </div>` : ''}
       <div class="edit-group">
         <label class="edit-label">단어 *</label>
         <input type="text" class="edit-word" value="${esc(w.word)}" maxlength="100">
@@ -1211,6 +1295,17 @@ function bindCard(id) {
     sbUpdate(w);
     card.classList.toggle('done', w.done);
     updateStatus();
+  });
+
+  /* 복습 */
+  const wObj = () => words.find(w => w.id === id);
+  card.querySelector('.btn-srs-good')?.addEventListener('click', () => { const w = wObj(); if (w) { srsGood(w); render(); updateStatus(); } });
+  card.querySelector('.btn-srs-again')?.addEventListener('click', () => { const w = wObj(); if (w) { srsAgain(w); render(); updateStatus(); } });
+  card.querySelector('.btn-srs')?.addEventListener('click', () => {
+    const w = wObj(); if (!w) return;
+    if (w.nextReview != null) { if (!confirm('복습 목록에서 뺄까요?')) return; srsStop(w); }
+    else { srsStart(w); w.updatedAt = Date.now(); sbUpdate(w); }
+    render(); updateStatus();
   });
 
   /* 편집 */
@@ -1301,6 +1396,8 @@ function commitEdit(id, card) {
     w.word      = newWord;
     w.meaning   = newMeaning;
     w.example   = newExample;
+    const srcEl = card.querySelector('.edit-source');
+    if (srcEl) w.source = srcEl.value.trim();
     w.updatedAt = Date.now();
     sbUpdate(w);
     render();
@@ -1573,8 +1670,11 @@ function validateAndAdd() {
 
   if (!valid) return;
 
+  const asFriends = document.getElementById('chkFriends').checked;
+  if (asFriends && !srsSupported) { document.getElementById('srsWarn').classList.add('show'); return; }
+
   const newId     = crypto.randomUUID();
-  const etymology = lookupData?.formula || inEtym.value.trim() || null;
+  const etymology = asFriends ? null : (lookupData?.formula || inEtym.value.trim() || null);
   const newWord = {
     id: newId,
     word, meaning, example,
@@ -1583,6 +1683,11 @@ function validateAndAdd() {
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
+  if (asFriends) {
+    newWord.category = 'friends';
+    newWord.source = document.getElementById('inSource').value.trim();
+    srsStart(newWord);
+  }
   words.unshift(newWord);
   if (document.getElementById('chkToeic').checked) { toeicIds.add(newId); saveToeicIds(); }
   sbInsert(newWord);
@@ -1593,6 +1698,7 @@ function validateAndAdd() {
   inEtym.value    = '';
   inExample.value = '';
   document.getElementById('chkToeic').checked = false;
+  document.getElementById('inSource').value = '';   // 프렌즈 체크는 연속 입력을 위해 유지
   hideLookupMsg();
   inWord.focus();
 
@@ -1749,7 +1855,11 @@ function exportWordsXlsx() {
 /* 뜻 + 어원 자동 조회 */
 inWord.addEventListener('blur', () => {
   const word = inWord.value.trim();
-  if (word) lookupWordData(word);
+  if (word && !document.getElementById('chkFriends').checked) lookupWordData(word);
+});
+document.getElementById('chkFriends').addEventListener('change', e => {
+  document.getElementById('friendsRow').classList.toggle('show', e.target.checked);
+  document.getElementById('srsWarn').classList.toggle('show', e.target.checked && !srsSupported);
 });
 
 /* 단어 추가 */
@@ -1822,7 +1932,7 @@ fileInput.addEventListener('change', () => {
    초기화
 ═══════════════════════════════════════════════════ */
 (async () => {
-  words = await sbLoad();
+  [words] = await Promise.all([sbLoad(), sbCheckSrs()]);
   sortSelect.value = sortOrder;
   if (sortOrder === 'manual' && !wordManualOrder.length) saveWordManualOrder(words.map(w => w.id));
 
@@ -1838,7 +1948,7 @@ fileInput.addEventListener('change', () => {
 
   render();
   updateStatus();
-  words.filter(w => !w.etymology).forEach(w => queueEtymology(w.id));
+  words.filter(w => !w.etymology && !isFriends(w)).forEach(w => queueEtymology(w.id));
 })();
 
 /* ════════════════════════════════════════════════════
@@ -2880,11 +2990,17 @@ deduplicateRoots();
       <button class="listen-btn main" id="btnListenPlay" aria-label="재생">▶</button>
       <button class="listen-btn" id="btnListenNext" aria-label="다음 단어">⏭</button>
     </div>
+    <div class="listen-review-btns" id="listenReviewBtns">
+      <button class="btn btn-primary btn-sm" id="btnListenGood">✔ 기억남</button>
+      <button class="btn btn-ghost btn-sm" id="btnListenAgain">↺ 헷갈림</button>
+    </div>
     <button class="btn btn-ghost btn-sm listen-mark" id="btnListenMark">✔ 이 단어 외웠어요</button>
 
     <div class="listen-settings">
       <label class="full">들을 단어
         <select id="lsScope">
+          <option value="review">📅 오늘 복습할 것</option>
+          <option value="friends_undone">🎬 프렌즈 · 외우지 않은 표현</option>
           <option value="undone">외우지 않은 단어</option>
           <option value="toeic_undone">토익 · 외우지 않은 단어</option>
           <option value="toeic">토익 전체</option>
@@ -2945,7 +3061,8 @@ deduplicateRoots();
 
     <p class="listen-note">
       휴대폰 기본 음성으로 읽어요. 재생 중에는 화면이 꺼지지 않게 유지해요.<br>
-      바로가기 주소: <b id="listenLink"></b> (알람이나 홈 화면에 추가해 두면 바로 열려요)
+      바로가기 주소: <b id="listenLink"></b> (알람이나 홈 화면에 추가해 두면 바로 열려요)<br>
+      오늘 복습만 듣기: 주소 끝을 <b>?listen=review</b>로, 프렌즈만 듣기: <b>?listen=friends</b>
     </p>
   </div>
 </div>
@@ -2958,6 +3075,7 @@ deduplicateRoots();
   const $ = id => document.getElementById(id);
   const overlay = $('listenOverlay');
   const elPos = $('listenPos'), elWord = $('listenWord'), elMeaning = $('listenMeaning'), elMemo = $('listenMemo');
+  const reviewBtns = $('listenReviewBtns');
   const btnPlay = $('btnListenPlay'), btnPrev = $('btnListenPrev'), btnNext = $('btnListenNext'), btnMark = $('btnListenMark');
   const S = {
     scope: $('lsScope'), order: $('lsOrder'), count: $('lsCount'), rate: $('lsRate'),
@@ -3046,6 +3164,8 @@ deduplicateRoots();
       case 'all':          list = sortedAll(); break;
       case 'toeic':        list = sortedAll().filter(w => isToeic(w)); break;
       case 'toeic_undone': list = sortedAll().filter(w => isToeic(w) && !w.done); break;
+      case 'review':       list = sortedAll().filter(w => isDue(w)); break;
+      case 'friends_undone': list = sortedAll().filter(w => isFriends(w) && !w.done); break;
       default:             list = sortedAll().filter(w => !w.done);
     }
     if (S.order.value === 'newest') list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -3068,6 +3188,7 @@ deduplicateRoots();
       elWord.textContent = words.length ? '▶ 를 누르면 시작해요' : '단어를 불러오는 중…';
       elMeaning.textContent = ''; elMemo.textContent = '';
       btnMark.disabled = true;
+      reviewBtns.classList.remove('show'); btnMark.style.display = '';
       return;
     }
     elPos.textContent = `${idx + 1} / ${queue.length}`;
@@ -3076,6 +3197,9 @@ deduplicateRoots();
     elMemo.textContent = revealMeaning ? (w.example || '') : '';
     btnMark.disabled = false;
     btnMark.textContent = w.done ? '↩ 외움 표시 취소' : '✔ 이 단어 외웠어요';
+    const due = isDue(w);
+    reviewBtns.classList.toggle('show', due);
+    btnMark.style.display = due ? 'none' : '';
   }
   function setPlayingUI(on) {
     btnPlay.textContent = on ? '⏸' : '▶';
@@ -3175,6 +3299,17 @@ deduplicateRoots();
     updateStatus();
     btnMark.textContent = w.done ? '↩ 외움 표시 취소' : '✔ 이 단어 외웠어요';
   });
+  // 복습 응답: 다음 간격으로 넘기거나 처음부터 다시
+  const answer = good => {
+    const w = queue[idx]; if (!w || !isDue(w)) return;
+    good ? srsGood(w) : srsAgain(w);
+    updateStatus();
+    show(w, true);
+    elPos.textContent = `${idx + 1} / ${queue.length} · ${good ? (w.nextReview ? '다음 복습 ' + fmtShort(w.nextReview) : '완전히 외웠어요 🎉') : '내일 다시'}`;
+  };
+  $('btnListenGood').addEventListener('click', () => answer(true));
+  $('btnListenAgain').addEventListener('click', () => answer(false));
+
   for (const k in S) S[k].addEventListener('change', () => {
     saveSettings();
     // 범위·순서·개수를 바꾸면 다음 재생 때 목록을 새로 만듦
@@ -3185,7 +3320,14 @@ deduplicateRoots();
   $('listenLink').textContent = link;
 
   loadSettings();
-  if (new URLSearchParams(location.search).has('listen')) openListen();
+  const lp = new URLSearchParams(location.search);
+  if (lp.has('listen')) {
+    // ?listen=review, ?listen=friends 처럼 범위를 바로 지정할 수 있음
+    const v = lp.get('listen');
+    const map = { review: 'review', friends: 'friends_undone', toeic: 'toeic_undone', all: 'all', undone: 'undone' };
+    if (map[v]) S.scope.value = map[v];
+    openListen();
+  }
 })();
 </script>
 </body>
