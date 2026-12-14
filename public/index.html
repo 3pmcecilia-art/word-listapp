@@ -3762,6 +3762,17 @@ deduplicateRoots();
   const KO_KEY = 'wordbook_script_ko';
   let koCache = {}; try { koCache = JSON.parse(localStorage.getItem(KO_KEY) || '{}'); } catch (e) {}
   const openKo = new Set();
+  async function googleKo(text) {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 10000);
+    try {
+      const res = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ko&dt=t&q=' + encodeURIComponent(text), { signal: ctl.signal });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const d = await res.json();
+      const ko = (d[0] || []).map(x => x[0]).join('').trim();
+      if (!ko) throw new Error('empty');
+      return ko;
+    } finally { clearTimeout(t); }
+  }
   function keepVisible(el) {
     // 아래쪽 재생 버튼에 가리지 않게 살짝 올려 줌
     const r = el.getBoundingClientRect(), limit = window.innerHeight - 90;
@@ -3787,10 +3798,19 @@ deduplicateRoots();
         `JSON으로만 답하세요: {"ko": "..."}`, 400,
         { timeoutMs: 12000, claudeSecond: true, models: [LOOKUP_MODELS[0], 'google/gemma-4-26b-a4b-it:free'] });
       koCache[key] = (r.ko || '').trim();
+      if (!koCache[key]) throw new Error('empty');
       localStorage.setItem(KO_KEY, JSON.stringify(koCache));
       box.classList.remove('loading'); box.textContent = koCache[key] || '번역 결과가 없어요';
       keepVisible(box);
     } catch (e) {
+      // AI가 안 되면 구글 번역으로 대신
+      try {
+        const g = await googleKo(parseLine(current.lines[i]).text || current.lines[i]);
+        koCache[key] = g + ' ·G';
+        localStorage.setItem(KO_KEY, JSON.stringify(koCache));
+        box.classList.remove('loading'); box.textContent = koCache[key]; keepVisible(box);
+        return;
+      } catch (e2) { console.warn('[googleKo]', e2.message); }
       box.textContent = '번역하지 못했어요. 다시 눌러 주세요.'; openKo.delete(i);
       setTimeout(() => box.remove(), 2500);
     }
@@ -4050,7 +4070,7 @@ deduplicateRoots();
     const b = e.target.closest('button');
     if (!b) {
       // 대사 글자를 누르면 번역 (드래그로 고르는 중이면 무시)
-      if (e.target.closest('.sc-ko') || (window.getSelection() + '').trim()) return;
+      if ((window.getSelection() + '').trim()) return;
       const lineEl = e.target.closest('.sc-line');
       if (lineEl) toggleKo(+lineEl.dataset.i, lineEl);
       return;
