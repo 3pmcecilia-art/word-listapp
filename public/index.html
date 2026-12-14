@@ -694,6 +694,9 @@
     .sc-opts label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
     .sc-opts select { padding: 2px 4px; border: 1px solid var(--c-border); border-radius: var(--r-sm); font-size: var(--fs-sm); background: var(--c-surface); }
     #page-script { padding-bottom: 70px; }
+    .sc-line .sc-txt { cursor: pointer; }
+    .sc-ko { margin-top: 4px; padding: 6px 10px; border-left: 3px solid var(--c-primary); background: var(--c-primary-light); border-radius: 0 var(--r-sm) var(--r-sm) 0; color: var(--c-text); font-size: .92rem; font-style: normal; line-height: 1.5; cursor: auto; }
+    .sc-ko.loading { color: var(--c-text-muted); }
     .sc-float { position: fixed; z-index: 900; display: none; transform: translate(-50%, -110%); }
     .sc-float.show { display: block; }
     .sc-modal { position: fixed; inset: 0; z-index: 1000; display: none; background: rgba(15,23,42,.5); align-items: flex-end; justify-content: center; }
@@ -849,7 +852,7 @@
 
     <div id="scReader" style="display:none">
       <h2 class="sc-title" id="scTitle"></h2>
-      <p class="sc-hint">오른쪽 아래 <b>▶</b>를 누르면 에피소드를 처음부터 끝까지 이어서 들려줘요. 🔊를 누르면 그 대사부터 이어서 들어요. 표현을 <b>드래그해서 선택</b>하고 ⭐를 누르면 바로 저장돼요(뜻은 자동으로 채워져요). 줄 끝의 ⭐는 대사 한 줄을 저장해요.</p>
+      <p class="sc-hint">오른쪽 아래 <b>▶</b>를 누르면 에피소드를 처음부터 끝까지 이어서 들려줘요. 🔊를 누르면 그 대사부터 이어서 들어요. <b>대사를 누르면 한국어 번역</b>이 나와요. 표현을 <b>드래그해서 선택</b>하고 ⭐를 누르면 바로 저장돼요(뜻은 자동으로 채워져요). 줄 끝의 ⭐는 대사 한 줄을 저장해요.</p>
       <div class="sc-body" id="scBody"></div>
       <div class="sc-nav">
         <button class="btn btn-ghost btn-sm" id="btnScPrev">◀ 이전 에피소드</button>
@@ -1126,6 +1129,16 @@ async function callOpenRouter(prompt, maxTokens = 800, model, signal) {
   throw new Error('최대 재시도 횟수 초과');
 }
 
+/* 번역·뜻 채우기용: 단어 찾기와 같은 OpenRouter 모델을 차례로 시도하고, 모두 실패하면 Claude */
+async function askAI(prompt, maxTokens = 600) {
+  let lastErr;
+  for (const model of LOOKUP_MODELS) {
+    try { return await callOpenRouter(prompt, maxTokens, model); }
+    catch (e) { lastErr = e; console.warn(`[askAI] ${model} 실패:`, e.message); }
+  }
+  try { return await callClaude(prompt, maxTokens); } catch (e) { throw lastErr || e; }
+}
+
 /* ════════════════════════════════════════════════════
    앱 상태
 ═══════════════════════════════════════════════════ */
@@ -1164,7 +1177,7 @@ function srsStop(w) { w.srsStage = null; w.nextReview = null; w.updatedAt = Date
 /* 뜻이 비어 있는 프렌즈 표현은 저장 후 AI가 뜻·뉘앙스를 채움 */
 async function fillMeaningLater(w, line, speaker) {
   try {
-    const r = await callClaude(
+    const r = await askAI(
       `미드 프렌즈 ${w.source || ''}의 표현입니다.\n` + (line ? `대사(${speaker || '?'}): "${line}"\n` : '') + `표현: "${w.word}"\n` +
       `이 장면에서 이 표현의 뜻을 한국어로 짧고 자연스럽게, 그리고 원어민 뉘앙스나 쓰임을 한국어 한두 문장으로 알려 주세요. ` +
       `JSON으로만 답하세요: {"meaning": "...", "nuance": "..."}`, 300);
@@ -3704,6 +3717,7 @@ deduplicateRoots();
     $('scBody').innerHTML = '<p class="sc-hint">불러오는 중…</p>';
     const body = await scGet(id);
     current = { id, title: meta.title, lines: body.split('\n') };
+    openKo.clear();
     renderScript();
     const pos = JSON.parse(localStorage.getItem(POS_KEY) || '{}')[id];
     if (continuing) return;
@@ -3729,13 +3743,43 @@ deduplicateRoots();
     if (m && !/\bby$|^(note|story|teleplay)$/i.test(m[1].trim())) return { speaker: m[1], text: m[2] };
     return { speaker: '', text: line };
   }
+  /* ── 대사 누르면 한국어 번역 (한 번 번역한 줄은 기기에 저장) ── */
+  const KO_KEY = 'wordbook_script_ko';
+  let koCache = {}; try { koCache = JSON.parse(localStorage.getItem(KO_KEY) || '{}'); } catch (e) {}
+  const openKo = new Set();
+  async function toggleKo(i, lineEl) {
+    const txt = lineEl.querySelector('.sc-txt');
+    const existing = txt.querySelector('.sc-ko');
+    if (existing) { existing.remove(); openKo.delete(i); return; }
+    openKo.add(i);
+    const key = `${current.id}:${i}`;
+    const box = document.createElement('div');
+    box.className = 'sc-ko';
+    txt.appendChild(box);
+    if (koCache[key]) { box.textContent = koCache[key]; return; }
+    box.classList.add('loading'); box.textContent = '번역 중…';
+    const ctx = current.lines.slice(Math.max(0, i - 3), i).join('\n');
+    try {
+      const r = await askAI(
+        `미드 프렌즈 ${current.id}의 대본입니다.\n앞 대사:\n${ctx}\n\n번역할 줄:\n${current.lines[i]}\n\n` +
+        `번역할 줄만 자연스러운 한국어 구어체로 번역하세요. 말하는 사람 이름은 빼고, 괄호 속 지문은 (괄호)로 함께 번역하세요. ` +
+        `JSON으로만 답하세요: {"ko": "..."}`, 400);
+      koCache[key] = (r.ko || '').trim();
+      localStorage.setItem(KO_KEY, JSON.stringify(koCache));
+      box.classList.remove('loading'); box.textContent = koCache[key] || '번역 결과가 없어요';
+    } catch (e) {
+      box.textContent = '번역하지 못했어요. 다시 눌러 주세요.'; openKo.delete(i);
+      setTimeout(() => box.remove(), 2500);
+    }
+  }
   function renderScript() {
     const saved = savedFor(current.id);
     $('scBody').innerHTML = current.lines.map((line, i) => {
       const { speaker, text } = parseLine(line);
       const cls = line.startsWith('[') ? 'scene stage' : (line.startsWith('(') ? 'stage' : '');
       const btns = speaker ? `<button class="sc-say" data-i="${i}" title="듣기" aria-label="듣기">🔊</button><button class="sc-star" data-i="${i}" title="이 줄 저장" aria-label="이 줄 저장">⭐</button>` : '';
-      return `<div class="sc-line ${cls}" data-i="${i}"><div class="sc-txt">${speaker ? `<span class="sc-spk">${esc(speaker)}:</span> ` : ''}${highlight(text, saved)}</div>${btns}</div>`;
+      const ko = openKo.has(i) && koCache[`${current.id}:${i}`];
+      return `<div class="sc-line ${cls}" data-i="${i}"><div class="sc-txt">${speaker ? `<span class="sc-spk">${esc(speaker)}:</span> ` : ''}${highlight(text, saved)}${ko ? `<div class="sc-ko">${esc(ko)}</div>` : ''}</div>${btns}</div>`;
     }).join('');
   }
 
@@ -3910,7 +3954,7 @@ deduplicateRoots();
     const msg = $('scMeaningMsg');
     msg.textContent = '(뜻 찾는 중…)';
     try {
-      const r = await callClaude(
+      const r = await askAI(
         `미드 프렌즈 ${current.id}의 대사입니다.\n대사(${speaker || '?'}): "${line}"\n표현: "${exp}"\n` +
         `이 장면에서 이 표현의 뜻을 한국어로 짧고 자연스럽게, 그리고 원어민 뉘앙스나 쓰임을 한국어 한두 문장으로 알려 주세요. ` +
         `JSON으로만 답하세요: {"meaning": "...", "nuance": "..."}`, 300);
@@ -3980,7 +4024,14 @@ deduplicateRoots();
   $('btnScPrev').addEventListener('click', () => step(-1));
   $('btnScNext').addEventListener('click', () => step(1));
   $('scBody').addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b) return;
+    const b = e.target.closest('button');
+    if (!b) {
+      // 대사 글자를 누르면 번역 (드래그로 고르는 중이면 무시)
+      if (e.target.closest('.sc-ko') || (window.getSelection() + '').trim()) return;
+      const lineEl = e.target.closest('.sc-line');
+      if (lineEl) toggleKo(+lineEl.dataset.i, lineEl);
+      return;
+    }
     const i = +b.dataset.i, { text } = parseLine(current.lines[i]);
     if (b.classList.contains('sc-say')) startPlay(i);
     if (b.classList.contains('sc-star')) quickSave(text.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim(), i);
