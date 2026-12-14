@@ -536,6 +536,13 @@
     .title-row .app-title { margin: 0; }
     .page-nav-btn { white-space: nowrap; padding-left: var(--sp-sm); padding-right: var(--sp-sm); }
     body { overflow-x: clip; }
+    /* 단어 추가 줄: 작게, 체크박스 글자 줄바꿈 없이 */
+    .form-actions { gap: var(--sp-md); align-items: center; flex-wrap: wrap; }
+    .form-actions label { white-space: nowrap; }
+    #btnAdd { padding: 6px 14px; }
+    .add-form textarea { min-height: 0; }
+    /* 카드의 어원 버튼: 작게, 한 줄로 */
+    .card .btn-etym, .card .btn-etym.btn-icon { width: auto; height: auto; white-space: nowrap; font-size: 11px; padding: 1px 6px; line-height: 1.5; flex-shrink: 0; }
 
     /* ── 북마크 ─────────────────────────────────────────────── */
     .bookmark-sep {
@@ -752,11 +759,11 @@
     </div>
     <div class="form-group">
       <label for="inEtym">어원</label>
-      <textarea id="inEtym" placeholder="단어를 입력하면 자동으로 채워집니다." rows="3"></textarea>
+      <textarea id="inEtym" placeholder="단어를 입력하면 자동으로 채워집니다." rows="2"></textarea>
     </div>
     <div class="form-group">
       <label for="inExample">비고<span class="opt">(선택)</span></label>
-      <textarea id="inExample" placeholder="참고 사항이나 메모를 입력하세요." maxlength="500"></textarea>
+      <textarea id="inExample" placeholder="참고 사항이나 메모를 입력하세요." maxlength="500" rows="2"></textarea>
     </div>
     <div class="form-actions">
       <label style="display:flex;align-items:center;gap:6px;font-size:var(--fs-sm);color:var(--c-text-muted);cursor:pointer;user-select:none">
@@ -767,7 +774,7 @@
         <input type="checkbox" id="chkFriends" style="width:15px;height:15px;accent-color:var(--c-warning);cursor:pointer">
         🎬 프렌즈 표현
       </label>
-      <button class="btn btn-primary" id="btnAdd">+ 단어 추가</button>
+      <button class="btn btn-primary btn-sm" id="btnAdd">+ 추가</button>
     </div>
     <div class="friends-row form-group" id="friendsRow">
       <label for="inSource">장면<span class="opt">(선택)</span></label>
