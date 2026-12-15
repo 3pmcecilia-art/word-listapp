@@ -1258,8 +1258,90 @@ const bgAudio = (() => {
   }
   function setState(playing) { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'; }
 
+  /* 이어진 소리 하나로 재생 (MediaSource): 파일을 바꾸지 않으니 화면이 꺼져도 끊기지 않음 */
+  const stream = (() => {
+    const supported = !!(window.MediaSource && MediaSource.isTypeSupported && MediaSource.isTypeSupported('audio/mpeg'));
+    let ms = null, sb = null, url = null, segs = [], cur = -1, endT = 0, opts = null, tok = 0, fetching = false, done = false, first = true;
+    const appendBuf = buf => new Promise((res, rej) => {
+      const go = () => { sb.addEventListener('updateend', () => res(), { once: true }); try { sb.appendBuffer(buf); } catch (e) { rej(e); } };
+      sb.updating ? sb.addEventListener('updateend', go, { once: true }) : go();
+    });
+    function endWhenIdle(my) {
+      if (my !== tok || !ms || ms.readyState !== 'open') return;
+      if (sb.updating) return sb.addEventListener('updateend', () => endWhenIdle(my), { once: true });
+      try { ms.endOfStream(); } catch (e) {}
+    }
+    async function fill(my) {
+      if (my !== tok || !sb || fetching || done) return;
+      if (endT - a.currentTime > 60) return;            // 1분 정도 앞서 받아 둠
+      fetching = true;
+      let ok = false;
+      try {
+        const items = await opts.next(first); first = false;
+        if (my !== tok) return;
+        if (!items || !items.length) { done = true; endWhenIdle(my); return; }
+        const res = await fetch('/api/tts-batch', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: items.map(x => x.q ? { t: x.t, q: x.q } : { s: x.s }) }) });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const durs = (res.headers.get('X-Dur') || '').split(',').map(Number);
+        const buf = await res.arrayBuffer();
+        if (my !== tok) return;
+        const before = endT;
+        await appendBuf(buf);
+        if (my !== tok) return;
+        const after = sb.buffered.length ? sb.buffered.end(sb.buffered.length - 1) : before + durs.reduce((x, y) => x + (y || 0), 0);
+        const total = durs.reduce((x, y) => x + (y || 0), 0) || 1, scale = (after - before) / total;
+        let t = before;
+        items.forEach((it, k) => { if (it.m) segs.push({ t, m: it.m }); t += (durs[k] || 0) * scale; });
+        endT = after;
+        ok = true;
+      } catch (e) {
+        console.warn('[stream]', e.message);
+      } finally {
+        if (my === tok) fetching = false;
+      }
+      if (my !== tok) return;
+      if (ok) fill(my); else setTimeout(() => fill(my), 3000);
+    }
+    a.addEventListener('timeupdate', () => {
+      if (!opts || !ms) return;
+      const t = a.currentTime, my = tok;
+      while (cur + 1 < segs.length && segs[cur + 1].t <= t + 0.05) { cur++; try { opts.onSegment(segs[cur].m); } catch (e) { console.warn(e); } }
+      fill(my);
+      // 지난 소리는 버려서 메모리 아끼기
+      if (sb && !sb.updating && !fetching && sb.buffered.length && t - sb.buffered.start(0) > 180) { try { sb.remove(0, t - 60); } catch (e) {} }
+    });
+    a.addEventListener('ended', () => { if (opts && ms) { const o = opts; stop(); o.onEnd && o.onEnd(); } });
+    function start(o) {
+      stop();
+      const my = ++tok;
+      opts = o; segs = []; cur = -1; endT = 0; done = false; fetching = false; first = true;
+      ms = new MediaSource();
+      url = URL.createObjectURL(ms);
+      a.defaultPlaybackRate = o.rate || 1;
+      a.src = url;
+      a.playbackRate = o.rate || 1;
+      ms.addEventListener('sourceopen', () => {
+        if (my !== tok) return;
+        sb = ms.addSourceBuffer('audio/mpeg');
+        sb.mode = 'sequence';
+        fill(my);
+      }, { once: true });
+      // 휴대폰이 자동 재생을 막으면 알려 줌 (누른 직후에 호출해야 허용됨)
+      a.play().catch(e => { if (my === tok && e && e.name === 'NotAllowedError') { blocked = true; const f = opts && opts.onBlocked; stop(); f && f(); } });
+    }
+    function stop() {
+      tok++;
+      const wasOn = !!ms;
+      opts = null; sb = null;
+      if (wasOn) { a.pause(); a.removeAttribute('src'); try { a.load(); } catch (e) {} if (url) URL.revokeObjectURL(url); }
+      ms = null; url = null;
+    }
+    return { supported, start, stop };
+  })();
+
   return {
-    say, silence, stop, setMeta, setHandlers, setState,
+    say, silence, stop, setMeta, setHandlers, setState, stream, pieces,
     get blocked() { return blocked; },
     get on() { return localStorage.getItem(KEY) !== '0'; },
     set on(v) { localStorage.setItem(KEY, v ? '1' : '0'); document.querySelectorAll('.bg-audio-chk').forEach(c => c.checked = !!v); },
@@ -3585,6 +3667,47 @@ deduplicateRoots();
       idx++;
     }
   }
+  // 화면 꺼도 듣기: 단어들을 이어진 소리 하나로
+  function playStream(start) {
+    const token = ++runToken;
+    let gi = start;
+    bgAudio.stream.start({
+      rate: cfg().rate,
+      next: first => {
+        if (token !== runToken) return null;
+        const c = cfg(), items = [];
+        for (let n = 0; n < (first ? 2 : 8); n++) {
+          if (gi >= queue.length) { if (c.loop && queue.length) gi = 0; else break; }
+          const w = queue[gi], i = gi++;
+          for (let r = 0; r < c.repeat; r++) {
+            items.push({ t: 'en', q: w.word.slice(0, 190), m: r === 0 ? { i, k: 'word' } : null });
+            if (r < c.repeat - 1) items.push({ s: 700 });
+          }
+          if (c.quiz) items.push({ s: 2000 });
+          if (c.meaning && w.meaning) {
+            items.push({ s: 500, m: { i, k: 'reveal' } });
+            bgAudio.pieces(w.meaning).forEach(q => items.push({ t: 'ko', q }));
+          } else if (c.quiz) items.push({ s: 10, m: { i, k: 'reveal' } });
+          if (c.memo && w.example) {
+            items.push({ s: 400 });
+            bgAudio.pieces(w.example).forEach(q => items.push({ t: hasHangul(w.example) ? 'ko' : 'en', q }));
+          }
+          items.push({ s: c.gap || 1500, m: { i, k: 'end' } });
+        }
+        return items.length ? items : null;
+      },
+      onSegment: m => {
+        if (token !== runToken) return;
+        const w = queue[m.i]; if (!w) return;
+        idx = m.i;
+        if (m.k === 'word') { show(w, !cfg().quiz); bgAudio.setMeta(w.word, w.meaning || ''); speechStarted = true; }
+        else if (m.k === 'reveal') show(w, true);
+        else if (m.k === 'end' && S.scope.value === 'daily') localStorage.setItem(DAILY_KEY, w.id);   // 다 들은 단어 기억
+      },
+      onEnd: () => { if (token !== runToken) return; stop(); elPos.textContent = '다 들었어요 👏'; },
+      onBlocked: () => { speechBlocked = true; },
+    });
+  }
   function play() {
     if (!supported && !bgAudio.on) { elWord.textContent = '이 브라우저는 음성 읽기를 지원하지 않아요'; return; }
     if (!queue.length || idx >= queue.length) { queue = buildQueue(); idx = 0; }
@@ -3595,6 +3718,7 @@ deduplicateRoots();
     if (synth) synth.cancel();
     bgAudio.setHandlers({ play, pause: stop, next: () => jump(1), prev: () => jump(-1) });
     bgAudio.setState(true);
+    if (bgAudio.on && bgAudio.stream.supported) { show(queue[idx], !cfg().quiz); playStream(idx); return; }
     // iOS: 첫 발화는 반드시 사용자 터치 안에서 시작돼야 함 → 바로 호출
     playFrom(idx);
   }
@@ -3603,7 +3727,7 @@ deduplicateRoots();
     playing = false;
     runToken++;
     if (synth) synth.cancel();
-    bgAudio.stop(); bgAudio.setState(false);
+    bgAudio.stop(); bgAudio.stream.stop(); bgAudio.setState(false);
     setPlayingUI(false);
     keepAwake(false);
   }
@@ -3611,7 +3735,10 @@ deduplicateRoots();
     if (!queue.length) { queue = buildQueue(); idx = 0; }
     if (!queue.length) return;
     idx = Math.min(Math.max(idx + delta, 0), queue.length - 1);
-    if (playing) { if (synth) synth.cancel(); bgAudio.stop(); playFrom(idx); }
+    if (playing) {
+      if (synth) synth.cancel(); bgAudio.stop();
+      if (bgAudio.on && bgAudio.stream.supported) { show(queue[idx], !cfg().quiz); playStream(idx); } else playFrom(idx);
+    }
     else show(queue[idx]);
   }
 
@@ -4029,8 +4156,8 @@ deduplicateRoots();
     });
   }
   const pause = (ms, token) => (bgAudio.on && token === playToken) ? bgAudio.silence(ms) : new Promise(r => setTimeout(r, token === playToken ? ms : 0));
-  function spoken(i) {
-    const line = current.lines[i] || '';
+  function spoken(i) { return spokenOf(current.lines[i] || ''); }
+  function spokenOf(line) {
     const { speaker, text } = parseLine(line);
     if (speaker) return { speaker, text: text.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim() };
     if ($('scStage').checked && /^[\[(]/.test(line)) return { speaker: '', text: line.replace(/^[\[(]\s*|\s*[\])]$/g, '').replace(/^Scene:\s*/i, '') };
@@ -4075,6 +4202,47 @@ deduplicateRoots();
       playIdx++;
     }
   }
+  // 화면 꺼도 듣기: 대사들을 이어진 소리 하나로 (다음 화까지)
+  function streamFrom(i) {
+    const token = ++playToken;
+    let epId = current.id, lines = current.lines, li = i;
+    bgAudio.stream.start({
+      rate: parseFloat($('scRate').value),
+      next: async first => {
+        if (token !== playToken) return null;
+        const items = [];
+        let n = 0;
+        while (n < (first ? 3 : 15)) {
+          if (li >= lines.length) {
+            const k = episodes.findIndex(e => e.id === epId);
+            if ($('scAutoNext').checked && episodes[k + 1]) {
+              epId = episodes[k + 1].id; lines = (await scGet(epId)).split('\n'); li = 0;
+              if (token !== playToken) return null;
+              continue;
+            }
+            break;
+          }
+          const sp = spokenOf(lines[li]);
+          if (sp && sp.text) {
+            bgAudio.pieces(sp.text).forEach((q, j) => items.push({ t: 'en', q, m: j === 0 ? { ep: epId, i: li, sp } : null }));
+            items.push({ s: 300 });
+            n++;
+          }
+          li++;
+        }
+        return items.length ? items : null;
+      },
+      onSegment: async m => {
+        if (token !== playToken) return;
+        if (!current || current.id !== m.ep) { await openEpisode(m.ep, true); if (token !== playToken) return; }
+        playIdx = m.i; mark(m.i);
+        const label = `${m.sp.speaker ? m.sp.speaker + ': ' : ''}${m.sp.text}`;
+        $('scNow').textContent = `${m.ep} · ${label}`;
+        bgAudio.setMeta(label, `프렌즈 ${m.ep}`);
+      },
+      onEnd: () => { if (token !== playToken) return; stopPlay(); $('scNow').textContent = '에피소드 끝 👏'; },
+    });
+  }
   function startPlay(i = playIdx) {
     if ((!('speechSynthesis' in window) && !bgAudio.on) || !current) return;
     if ('speechSynthesis' in window) speechSynthesis.cancel();
@@ -4083,13 +4251,14 @@ deduplicateRoots();
     playing = true; $('btnScPlay').textContent = '⏸'; $('btnScPlay').setAttribute('aria-label', '일시정지');
     $('scPlayer').classList.remove('idle');
     keepAwake(true);
+    if (bgAudio.on && bgAudio.stream.supported) { streamFrom(i); return; }
     runFrom(i);
   }
   sleepTimer.onFire(() => { if (playing) stopPlay(); });
   function stopPlay() {
     playing = false; playToken++;
     if ('speechSynthesis' in window) speechSynthesis.cancel();
-    bgAudio.stop(); bgAudio.setState(false);
+    bgAudio.stop(); bgAudio.stream.stop(); bgAudio.setState(false);
     $('btnScPlay').textContent = '▶'; $('btnScPlay').setAttribute('aria-label', '에피소드 이어 듣기');
     $('scPlayer').classList.add('idle');
     keepAwake(false);
@@ -4099,7 +4268,10 @@ deduplicateRoots();
     let i = playIdx + d;
     while (current.lines[i] !== undefined && !spoken(i)) i += d;   // 대사 줄로 이동
     if (current.lines[i] === undefined) return;
-    if (playing) { if ('speechSynthesis' in window) speechSynthesis.cancel(); bgAudio.stop(); runFrom(i); } else { playIdx = i; mark(i); const sp = spoken(i); $('scNow').textContent = sp ? `${sp.speaker ? sp.speaker + ': ' : ''}${sp.text}` : ''; }
+    if (playing) {
+      if ('speechSynthesis' in window) speechSynthesis.cancel(); bgAudio.stop();
+      if (bgAudio.on && bgAudio.stream.supported) streamFrom(i); else runFrom(i);
+    } else { playIdx = i; mark(i); const sp = spoken(i); $('scNow').textContent = sp ? `${sp.speaker ? sp.speaker + ': ' : ''}${sp.text}` : ''; }
   }
   // 하위 호환: 저장 창의 듣기 버튼
   function speakEn(text) {
