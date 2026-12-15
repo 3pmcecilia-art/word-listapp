@@ -869,6 +869,7 @@
         <label><input type="checkbox" id="scStage"> 장면 설명도 읽기</label>
         <label><input type="checkbox" id="scAutoNext" checked> 다음 화 이어서</label>
         <label><input type="checkbox" id="scFollow" checked> 읽는 줄 따라가기</label>
+        <label><input type="checkbox" class="bg-audio-chk" checked> 🔒 화면 꺼도 계속 듣기</label>
         <div class="sleep-row"><span>⏲ 꺼짐 예약</span><button data-min="0" class="on">없음</button><button data-min="10">10분</button><button data-min="20">20분</button><button data-min="30">30분</button><span class="sleep-left"></span></div>
       </div>
       <div class="sc-player idle" id="scPlayer">
@@ -1176,6 +1177,96 @@ const sleepTimer = (() => {
   document.addEventListener('visibilitychange', () => { if (endAt && Date.now() >= endAt) fire(); });
   return { set, onFire: f => stops.push(f), get active() { return !!endAt; } };
 })();
+
+/* ════════════════════════════════════════════════════
+   화면 꺼도 듣기: <audio>로 재생 (speechSynthesis는 화면이 꺼지면 멈춤)
+   - 음성은 /api/tts (구글 음성), 쉬는 시간도 무음 소리로 채워서 끊기지 않게
+═══════════════════════════════════════════════════ */
+const bgAudio = (() => {
+  const KEY = 'wordbook_bg_audio';
+  const a = new Audio();
+  a.preload = 'auto';
+  let pending = null;           // 지금 재생 중인 조각의 resolve
+  let handlers = {};
+  const silences = {};
+  let blocked = false;
+
+  function silenceUrl(ms) {
+    ms = Math.max(50, Math.round((+ms || 0) / 50) * 50);
+    if (silences[ms]) return silences[ms];
+    const sr = 8000, n = Math.round(sr * ms / 1000), buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+    const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+    w(36, 'data'); v.setUint32(40, n, true);
+    for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+    return (silences[ms] = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })));
+  }
+  function finish(ok) { const p = pending; pending = null; if (p) p(ok); }
+  a.addEventListener('ended', () => finish(true));
+  a.addEventListener('error', () => finish(false));
+  a.addEventListener('playing', () => { blocked = false; });
+
+  function playUrl(url, rate = 1) {
+    finish(true);
+    return new Promise(resolve => {
+      pending = resolve;
+      a.src = url;
+      a.playbackRate = rate;
+      a.play().catch(e => { if (e && e.name === 'NotAllowedError') blocked = true; finish(false); });
+    });
+  }
+  // 200자 넘는 문장은 나눠서
+  function pieces(text) {
+    const out = []; let cur = '';
+    for (const p of (text.match(/[^.!?,;]+[.!?,;]*\s*/g) || [text])) {
+      if ((cur + p).length > 180 && cur) { out.push(cur.trim()); cur = ''; }
+      cur += p;
+    }
+    if (cur.trim()) out.push(cur.trim());
+    return out.flatMap(t => t.length > 190 ? t.match(/.{1,190}(\s|$)/g) : [t]);
+  }
+  // 한 문장 읽기. 실패하면 기기 음성으로 대신
+  async function say(text, lang, rate, alive = () => true) {
+    const tl = /^ko/i.test(lang) ? 'ko' : 'en';
+    for (const t of pieces(text)) {
+      if (!alive()) return;
+      const ok = await playUrl(`/api/tts?tl=${tl}&q=${encodeURIComponent(t)}`, rate);
+      if (!ok && !blocked && alive() && 'speechSynthesis' in window) {
+        await new Promise(r => { const u = new SpeechSynthesisUtterance(t); u.lang = tl === 'ko' ? 'ko-KR' : 'en-US'; u.rate = rate; u.onend = u.onerror = r; speechSynthesis.speak(u); setTimeout(r, 4000 + t.length * 150); });
+      }
+    }
+  }
+  function silence(ms) { return playUrl(silenceUrl(ms)); }
+  function stop() { a.pause(); finish(false); }
+
+  // 잠금 화면·이어폰 버튼
+  function setMeta(title, sub) {
+    if (!('mediaSession' in navigator)) return;
+    navigator.mediaSession.metadata = new MediaMetadata({ title: title || '영어 듣기', artist: sub || '단어 암기장',
+      artwork: [{ src: '/icon-512.png', sizes: '512x512', type: 'image/png' }] });
+  }
+  function setHandlers(h) {
+    handlers = h;
+    if (!('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const map = { play: 'play', pause: 'pause', stop: 'pause', nexttrack: 'next', previoustrack: 'prev' };
+    for (const [act, key] of Object.entries(map)) {
+      try { ms.setActionHandler(act, h[key] ? () => handlers[key]() : null); } catch (e) {}
+    }
+  }
+  function setState(playing) { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'; }
+
+  return {
+    say, silence, stop, setMeta, setHandlers, setState,
+    get blocked() { return blocked; },
+    get on() { return localStorage.getItem(KEY) !== '0'; },
+    set on(v) { localStorage.setItem(KEY, v ? '1' : '0'); document.querySelectorAll('.bg-audio-chk').forEach(c => c.checked = !!v); },
+  };
+})();
+document.addEventListener('change', e => { if (e.target.classList?.contains('bg-audio-chk')) bgAudio.on = e.target.checked; });
+document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('.bg-audio-chk').forEach(c => c.checked = bgAudio.on));
 
 async function askAI(prompt, maxTokens = 600, opts = {}) {
   // opts.timeoutMs: 모델 하나당 제한 시간, opts.models: 시도할 OpenRouter 모델 순서
@@ -3284,6 +3375,7 @@ deduplicateRoots();
       <label class="chk-row"><input type="checkbox" id="lsMemo"> 비고 읽기</label>
       <label class="chk-row full"><input type="checkbox" id="lsQuiz"> 퀴즈 모드 (단어 듣고 2초 뒤 뜻 공개)</label>
       <label class="chk-row full"><input type="checkbox" id="lsFromBm"> 📍 북마크한 단어부터 시작</label>
+      <label class="chk-row full"><input type="checkbox" class="bg-audio-chk" checked> 🔒 화면 꺼도 계속 듣기 (구글 음성)</label>
     </div>
 
     <p class="listen-note">
@@ -3357,7 +3449,14 @@ deduplicateRoots();
   const hasHangul = t => /[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(t);
 
   /* ── 한 문장 읽기 (끝나면 resolve) ── */
+  async function speakBg(text, lang, token) {
+    if (!text || token !== runToken) return;
+    await bgAudio.say(text, lang, cfg().rate, () => token === runToken);
+    if (bgAudio.blocked) { speechBlocked = true; if (token === runToken) runToken++; }   // 막혔으면 목록을 건너뛰지 않게 멈춤
+    else speechStarted = true;
+  }
   function speak(text, lang, token) {
+    if (bgAudio.on) return speakBg(text, lang, token);
     return new Promise(resolve => {
       if (!text || token !== runToken) return resolve();
       const u = new SpeechSynthesisUtterance(text);
@@ -3375,7 +3474,7 @@ deduplicateRoots();
       synth.speak(u);
     });
   }
-  const wait = (ms, token) => new Promise(r => setTimeout(r, token === runToken ? ms : 0));
+  const wait = (ms, token) => (bgAudio.on && token === runToken) ? bgAudio.silence(ms) : new Promise(r => setTimeout(r, token === runToken ? ms : 0));
 
   /* ── 목록 만들기 ── */
   function sortedAll() {
@@ -3472,6 +3571,7 @@ deduplicateRoots();
       const w = queue[idx];
       const c = cfg();
       show(w, !c.quiz);
+      bgAudio.setMeta(w.word, w.meaning || '');
       for (let r = 0; r < c.repeat; r++) {
         await speak(w.word, 'en-US', token);
         if (r < c.repeat - 1) await wait(700, token);
@@ -3486,13 +3586,15 @@ deduplicateRoots();
     }
   }
   function play() {
-    if (!supported) { elWord.textContent = '이 브라우저는 음성 읽기를 지원하지 않아요'; return; }
+    if (!supported && !bgAudio.on) { elWord.textContent = '이 브라우저는 음성 읽기를 지원하지 않아요'; return; }
     if (!queue.length || idx >= queue.length) { queue = buildQueue(); idx = 0; }
     if (!queue.length) { elPos.textContent = ''; elWord.textContent = '들을 단어가 없어요'; elMeaning.textContent = '설정에서 범위를 바꿔 보세요'; return; }
     playing = true;
     setPlayingUI(true);
     keepAwake(true);
-    synth.cancel();
+    if (synth) synth.cancel();
+    bgAudio.setHandlers({ play, pause: stop, next: () => jump(1), prev: () => jump(-1) });
+    bgAudio.setState(true);
     // iOS: 첫 발화는 반드시 사용자 터치 안에서 시작돼야 함 → 바로 호출
     playFrom(idx);
   }
@@ -3501,6 +3603,7 @@ deduplicateRoots();
     playing = false;
     runToken++;
     if (synth) synth.cancel();
+    bgAudio.stop(); bgAudio.setState(false);
     setPlayingUI(false);
     keepAwake(false);
   }
@@ -3508,7 +3611,7 @@ deduplicateRoots();
     if (!queue.length) { queue = buildQueue(); idx = 0; }
     if (!queue.length) return;
     idx = Math.min(Math.max(idx + delta, 0), queue.length - 1);
-    if (playing) { synth.cancel(); playFrom(idx); }
+    if (playing) { if (synth) synth.cancel(); bgAudio.stop(); playFrom(idx); }
     else show(queue[idx]);
   }
 
@@ -3584,7 +3687,7 @@ deduplicateRoots();
         play();
         // 휴대폰이 자동 재생을 막으면 크게 안내
         setTimeout(() => {
-          if (playing && (speechBlocked || !speechStarted)) {
+          if (playing && (bgAudio.on ? speechBlocked : (speechBlocked || !speechStarted))) {
             stop();
             elWord.textContent = '화면 아무 데나 눌러 시작하세요';
             elMeaning.textContent = '휴대폰이 자동 재생을 막아서 한 번만 눌러 주셔야 해요';
@@ -3910,6 +4013,7 @@ deduplicateRoots();
     return out;
   }
   function sayOnce(text, speaker, token) {
+    if (bgAudio.on) return token === playToken && text ? bgAudio.say(text, 'en', parseFloat($('scRate').value), () => token === playToken) : Promise.resolve();
     return new Promise(resolve => {
       if (token !== playToken || !text) return resolve();
       const u = new SpeechSynthesisUtterance(text);
@@ -3924,7 +4028,7 @@ deduplicateRoots();
       speechSynthesis.speak(u);
     });
   }
-  const pause = (ms, token) => new Promise(r => setTimeout(r, token === playToken ? ms : 0));
+  const pause = (ms, token) => (bgAudio.on && token === playToken) ? bgAudio.silence(ms) : new Promise(r => setTimeout(r, token === playToken ? ms : 0));
   function spoken(i) {
     const line = current.lines[i] || '';
     const { speaker, text } = parseLine(line);
@@ -3963,6 +4067,7 @@ deduplicateRoots();
       if (sp && sp.text) {
         mark(playIdx);
         $('scNow').textContent = `${current.id} · ${sp.speaker ? sp.speaker + ': ' : ''}${sp.text}`;
+        bgAudio.setMeta(`${sp.speaker ? sp.speaker + ': ' : ''}${sp.text}`, `프렌즈 ${current.id}`);
         for (const c of chunks(sp.text)) await sayOnce(c, sp.speaker, token);
         await pause(250, token);
       }
@@ -3971,8 +4076,10 @@ deduplicateRoots();
     }
   }
   function startPlay(i = playIdx) {
-    if (!('speechSynthesis' in window) || !current) return;
-    speechSynthesis.cancel();
+    if ((!('speechSynthesis' in window) && !bgAudio.on) || !current) return;
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    bgAudio.setHandlers({ play: () => startPlay(), pause: stopPlay, next: () => skip(1), prev: () => skip(-1) });
+    bgAudio.setState(true);
     playing = true; $('btnScPlay').textContent = '⏸'; $('btnScPlay').setAttribute('aria-label', '일시정지');
     $('scPlayer').classList.remove('idle');
     keepAwake(true);
@@ -3982,6 +4089,7 @@ deduplicateRoots();
   function stopPlay() {
     playing = false; playToken++;
     if ('speechSynthesis' in window) speechSynthesis.cancel();
+    bgAudio.stop(); bgAudio.setState(false);
     $('btnScPlay').textContent = '▶'; $('btnScPlay').setAttribute('aria-label', '에피소드 이어 듣기');
     $('scPlayer').classList.add('idle');
     keepAwake(false);
@@ -3991,7 +4099,7 @@ deduplicateRoots();
     let i = playIdx + d;
     while (current.lines[i] !== undefined && !spoken(i)) i += d;   // 대사 줄로 이동
     if (current.lines[i] === undefined) return;
-    if (playing) { speechSynthesis.cancel(); runFrom(i); } else { playIdx = i; mark(i); const sp = spoken(i); $('scNow').textContent = sp ? `${sp.speaker ? sp.speaker + ': ' : ''}${sp.text}` : ''; }
+    if (playing) { if ('speechSynthesis' in window) speechSynthesis.cancel(); bgAudio.stop(); runFrom(i); } else { playIdx = i; mark(i); const sp = spoken(i); $('scNow').textContent = sp ? `${sp.speaker ? sp.speaker + ': ' : ''}${sp.text}` : ''; }
   }
   // 하위 호환: 저장 창의 듣기 버튼
   function speakEn(text) {

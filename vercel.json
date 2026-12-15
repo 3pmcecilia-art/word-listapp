@@ -7,6 +7,7 @@
   "routes": [
     { "src": "/api/claude", "dest": "/api/claude.js" },
     { "src": "/api/openrouter", "dest": "/api/openrouter.js" },
+    { "src": "/api/tts", "dest": "/api/tts.js" },
     { "src": "/manifest.webmanifest", "dest": "/public/manifest.webmanifest" },
     { "src": "/sw.js", "dest": "/public/sw.js", "headers": { "Service-Worker-Allowed": "/", "Cache-Control": "no-cache" } },
     { "src": "/(icon-192\\.png|icon-512\\.png)", "dest": "/public/$1" },
